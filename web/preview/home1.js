@@ -55,7 +55,7 @@ function draw() {
   if (route === "wallet") {
     html +=
       '<div class=box><div class=row><h2>Connect wallet</h2><a href="#4">×</a></div><p>Choose a Stellar wallet. You’ll approve the connection in your wallet.</p>' +
-      ["Freighter"]
+      ["Varial"]
         .map(
           (x) =>
             '<a class=choice href="#wallet">' +
@@ -128,7 +128,7 @@ function draw() {
         '<article style="padding:26px">' +
         (guest
           ? "Connect your wallet to see your activity."
-          : "Your deposits and withdrawals from this session will appear here.") +
+          : "Your deposits, loans, repayments and withdrawals from this session will appear here.") +
         "</article>";
     else {
       html += home

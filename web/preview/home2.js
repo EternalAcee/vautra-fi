@@ -1,7 +1,7 @@
 const money = (x) => parent.gate.format(x),
   unit = (x) => money(x) + " USDC";
 (function homeJS() {
-  const s = parent.pos || { wallet: 0n, coll: 0n, logs: [] },
+  const s = parent.pos || { wallet: 0n, coll: 0n, debt: 0n, logs: [] },
     guest = parent.route.includes("guest"),
     go = parent.go;
   const original = window.draw;
@@ -33,7 +33,7 @@ const money = (x) => parent.gate.format(x),
         ],
         [
           "Know what stays private.",
-          "Your vault balance and internal transfers stay confidential. Deposit and withdrawal amounts are public.",
+          "The token balance is confidential. Deposits, withdrawals and outstanding debt are public.",
           "Vault balance",
           "Hidden",
           "USDC deposit",
@@ -86,14 +86,13 @@ const money = (x) => parent.gate.format(x),
     if (cap) {
       cap.textContent = "Price";
       q(".summary h1").textContent = show(
-        q(".feature") ? s.wallet : s.wallet + s.coll,
+        q(".feature") ? s.wallet : s.wallet + s.coll - s.debt,
       );
       if (q(".feature"))
         q(".feature div:nth-child(3)").innerHTML =
           show(s.coll) + "<small>Collateral</small>";
       all(".stats b").forEach(
-        (el, j) =>
-          (el.textContent = j === 2 ? "—" : show([s.wallet, s.coll][j])),
+        (el, j) => (el.textContent = show([s.wallet, s.coll, s.debt][j])),
       );
       all(".asset .price").forEach(
         (p, j) =>
@@ -104,10 +103,6 @@ const money = (x) => parent.gate.format(x),
               : "")),
       );
       all(".actions a").forEach((el, j) => {
-        if (j === 1) {
-          el.setAttribute("aria-disabled", "true");
-          return;
-        }
         el.style.opacity = 1;
         el.href = "#" + ["Deposit", "Borrow", "Withdraw"][j];
       });
@@ -119,6 +114,8 @@ const money = (x) => parent.gate.format(x),
       const info = {
         Deposit: ["Deposit", "↘", "Wallet → Vault"],
 
+        Borrow: ["Borrow", "↗", "Pool → Wallet"],
+        Repay: ["Repayment", "↙", "Wallet → Pool"],
         Withdraw: ["Withdrawal", "↖", "Vault → Wallet"],
       };
       const num = (v) => (masked ? "••••" : unit(v));
@@ -139,7 +136,7 @@ const money = (x) => parent.gate.format(x),
             "<time>" +
             time(t) +
             '</time></span><span class="sum">' +
-            (masked ? "" : k === "Deposit" ? "−" : "+") +
+            (masked ? "" : ["Deposit", "Repay"].includes(k) ? "−" : "+") +
             num(v) +
             "<em>Confirmed</em></span><b>›</b></button>",
         )
@@ -152,7 +149,7 @@ const money = (x) => parent.gate.format(x),
       all(".entry").forEach(
         (el, j) =>
           (el.onclick = () => {
-            const { k, v, t, w, c, hash } = s.logs[j];
+            const { k, v, t, w, c, d, hash } = s.logs[j];
             modal.innerHTML =
               '<button aria-label="Close">×</button><span style="color:#ff913f">Confirmed</span><h2>' +
               info[k][0] +
@@ -163,6 +160,7 @@ const money = (x) => parent.gate.format(x),
               line("Transfer", info[k][2]) +
               line("Wallet after", num(w)) +
               line("Collateral after", num(c)) +
+              line("Loan after", num(d)) +
               line(
                 "Transaction",
                 '<a target="_blank" rel="noopener noreferrer" href="https://stellar.expert/explorer/testnet/tx/' +
@@ -197,10 +195,10 @@ const money = (x) => parent.gate.format(x),
       connecting = true;
       const status = document.querySelector(".box small");
       const notify = (message) => (status.textContent = message);
-      notify("Approve the connection in Freighter.");
+      notify("Approve the connection in Varial.");
       link.setAttribute("aria-disabled", "true");
       parent.connect(notify).catch((error) => {
-        notify(error.message || "Freighter did not connect. Try again.");
+        notify(error.message || "Varial did not connect. Try again.");
         connecting = false;
         link.removeAttribute("aria-disabled");
       });

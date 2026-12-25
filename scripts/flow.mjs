@@ -77,19 +77,19 @@ try {
 
     await app.locator(".choice").waitFor();
     assert.equal(await app.locator(".choice").count(), 1);
-    assert.match(await app.locator(".choice").innerText(), /Freighter/);
+    assert.match(await app.locator(".choice").innerText(), /Varial/);
     assert.equal(await app.locator("input[type=password]").count(), 0);
     assert.equal(await page.evaluate(() => window.pos), null);
     await page.waitForFunction(() => !!window.gate);
     await app.locator(".choice").click();
     await app
       .locator(".box small")
-      .filter({ hasText: /browser with Freighter/ })
+      .filter({ hasText: /browser with Varial/ })
       .waitFor({ timeout: 15000 });
     assert.equal(await page.evaluate(() => window.pos), null);
     console.log(
       width,
-      "Approved onboarding, Freighter only, no simulated fallback",
+      "Approved onboarding, Varial only, no simulated fallback",
     );
     await page.close();
   }

@@ -8,10 +8,12 @@ if (existsSync(tools)) {
   env.PATH = [resolve(tools, "bin"), env.PATH].join(delimiter);
   env.CARGO_HOME = resolve(tools, "cargo");
 }
-const result = spawnSync("stellar", ["contract", "build"], {
-  cwd: resolve("contracts"),
-  stdio: "inherit",
-  env,
-});
-if (result.error) throw result.error;
-process.exitCode = result.status ?? 1;
+for (const pkg of ["vautra-pool", "vautra"]) {
+  const result = spawnSync("stellar", ["contract", "build", "--package", pkg], {
+    cwd: resolve("contracts"),
+    stdio: "inherit",
+    env,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}

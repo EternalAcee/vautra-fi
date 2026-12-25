@@ -19,3 +19,8 @@ strip = "symbols"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+[workspace]
+members = ["pool"]
+default-members = [".", "pool"]
+resolver = "2"

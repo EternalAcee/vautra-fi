@@ -29,7 +29,7 @@ import {
   buildRegisterWitness,
   encodeRegisterData,
   buildWithdrawWitness,
-  submitWithdraw,
+  encodeWithdrawData,
 } from "stellar-confidential-token-sdk";
 import ids from "../testnet/deployment.json" with { type: "json" };
 import { prove } from "./proof.js";
@@ -68,10 +68,10 @@ let session,
 async function checkWallet(address) {
   const net = await getNetwork();
   if (net.error || net.networkPassphrase !== networkPassphrase)
-    throw Error("Switch Freighter to Stellar Testnet and reconnect.");
+    throw Error("Switch Varial to Stellar Testnet and reconnect.");
   const a = await getAddress();
   if (a.error || a.address !== address)
-    throw Error("Freighter account changed. Reconnect your wallet.");
+    throw Error("Varial account changed. Reconnect your wallet.");
 }
 async function publicBalance(address) {
   let account;
@@ -81,7 +81,7 @@ async function publicBalance(address) {
     if (e.response?.status === 404 || e.response?.statusCode === 404)
       return {
         value: 0n,
-        need: "Fund this address with test XLM, add test USDC in Freighter and reconnect.",
+        need: "Fund this address with test XLM, add test USDC in Varial and reconnect.",
       };
     throw Error("Cannot reach Stellar testnet.");
   }
@@ -91,15 +91,17 @@ async function publicBalance(address) {
   if (!line?.is_authorized)
     return {
       value: 0n,
-      need: "Add testnet USDC in Freighter and reconnect before depositing.",
+      need: "Add testnet USDC in Varial and reconnect before depositing.",
     };
   return { value: units(line.balance), need: null };
 }
 async function sync(s) {
-  const [balance, account] = await Promise.all([
+  const [balance, account, raw] = await Promise.all([
     publicBalance(s.address),
     client.confidentialBalance(s.address),
+    client.simulate(ids.vault, "position", [new Address(s.address).toScVal()]),
   ]);
+  const { deposited, debt } = scValToNative(raw);
   let value = 0n;
   if (account) {
     if (
@@ -114,6 +116,8 @@ async function sync(s) {
   return {
     address: s.address,
     public: balance.value,
+    deposited,
+    debt,
     need: balance.need,
     private: value,
     registered: !!account,
@@ -122,15 +126,15 @@ async function sync(s) {
 async function connect(status = () => {}) {
   if (busy) throw Error("A request is in progress.");
   session = null;
-  status("Opening Freighter…");
+  status("Opening Varial…");
   if (!(await isConnected()).isConnected)
-    throw Error("Open this site in a browser with Freighter installed.");
+    throw Error("Open this site in a browser with Varial installed.");
   const { address, error } = await requestAccess();
-  if (error || !address) throw Error("Connection declined in Freighter.");
+  if (error || !address) throw Error("Connection declined in Varial.");
   await checkWallet(address);
   const [network, wrapped] = await Promise.all([
     client.server.getNetwork(),
-    client.simulate(ids.router, "token", []),
+    client.simulate(ids.vault, "token", []),
   ]);
   if (
     network.passphrase !== networkPassphrase ||
@@ -139,11 +143,11 @@ async function connect(status = () => {}) {
   )
     throw Error("Unexpected testnet configuration.");
   // This deterministic SEP-53 signature is secret. Never persist or submit it.
-  status("Sign the message in Freighter to access your confidential balance.");
+  status("Sign the message in Varial to access your confidential balance.");
   const msg = new TextDecoder().decode(skSigningMessage(ids.token, address));
   const response = await signMessage(msg, { networkPassphrase, address });
   if (response.error || !response.signedMessage)
-    throw Error("Freighter message signature required to access the vault.");
+    throw Error("Varial message signature required to access the vault.");
   const signature = Buffer.from(response.signedMessage, "base64");
   if (
     !Keypair.fromPublicKey(address).verify(
@@ -151,7 +155,7 @@ async function connect(status = () => {}) {
       signature,
     )
   )
-    throw Error("Invalid Freighter signature.");
+    throw Error("Invalid Varial signature.");
   const derived = deriveSk(signature, ids.token, address);
   const keys = deriveKeys(derived.sk, derived.addrF);
   const cursor =
@@ -173,9 +177,9 @@ async function connect(status = () => {}) {
 async function transact(kind, amount, status = () => {}) {
   const s = session;
   if (!s || busy)
-    throw Error("Reconnect Freighter or wait for the active transaction.");
+    throw Error("Reconnect Varial or wait for the active transaction.");
   if (
-    !["Deposit", "Withdraw"].includes(kind) ||
+    !["Deposit", "Borrow", "Repay", "Withdraw"].includes(kind) ||
     typeof amount !== "bigint" ||
     amount <= 0n
   )
@@ -188,20 +192,29 @@ async function transact(kind, amount, status = () => {}) {
     const before = await sync(s);
     if (before.need) throw Error(before.need);
     const deposit = kind === "Deposit";
-    if (amount > (deposit ? before.public : before.private))
+    if (kind === "Borrow" && amount > before.deposited / 2n - before.debt)
+      throw Error("Exceeds 50% of recorded deposits.");
+    if (kind === "Repay" && amount !== before.debt)
+      throw Error("Repay the full outstanding balance.");
+    if (kind === "Withdraw" && before.debt)
+      throw Error("Repay your loan in full first.");
+    if (
+      kind !== "Borrow" &&
+      amount > (kind === "Withdraw" ? before.private : before.public)
+    )
       throw Error("Insufficient USDC.");
     const signer = {
       publicKey: address,
       async sign(tx) {
         if (session !== s) throw Error("Wallet disconnected.");
         await checkWallet(address);
-        status("Approve in Freighter.");
+        status("Approve in Varial.");
         const { signedTxXdr, error } = await signTransaction(tx, {
           networkPassphrase,
           address,
         });
         if (error || !signedTxXdr)
-          throw Error("Transaction declined in Freighter.");
+          throw Error("Transaction declined in Varial.");
         const signed = TransactionBuilder.fromXDR(
           signedTxXdr,
           networkPassphrase,
@@ -229,7 +242,20 @@ async function transact(kind, amount, status = () => {}) {
       ]);
       return prove(name, inputs, key.bytes());
     };
-    status(deposit ? "Preparing deposit…" : "Preparing withdrawal…");
+    status(
+      "Preparing " +
+        {
+          Deposit: "deposit",
+          Borrow: "loan",
+          Repay: "repayment",
+          Withdraw: "withdrawal",
+        }[kind] +
+        "…",
+    );
+    const args = [
+      new Address(address).toScVal(),
+      nativeToScVal(amount, { type: "i128" }),
+    ];
     if (deposit) {
       let registration = xdr.ScVal.scvVoid();
       if (!before.registered) {
@@ -244,13 +270,8 @@ async function transact(kind, amount, status = () => {}) {
         );
       }
       // A single host invocation, one wallet signature and one transaction hash.
-      const args = [
-        new Address(address).toScVal(),
-        nativeToScVal(amount, { type: "i128" }),
-        registration,
-      ];
-      hash = (await client.invoke(ids.router, "deposit", args, signer)).hash;
-    } else {
+      args.push(registration);
+    } else if (kind === "Withdraw") {
       const { v, r } = await s.engine.spendableForProof();
       const witness = buildWithdrawWitness({
         keys,
@@ -259,22 +280,28 @@ async function transact(kind, amount, status = () => {}) {
         amount,
         kAudS: await client.auditorKey(0),
       });
-      hash = (
-        await submitWithdraw(
-          client,
-          signer,
-          address,
-          address,
-          amount,
-          witness,
-          await proof("withdraw", witness.inputs),
-        )
-      ).hash;
+      args.push(
+        encodeWithdrawData(witness, await proof("withdraw", witness.inputs)),
+      );
     }
-    const after = await sync(s);
-    if (after.private !== before.private + (deposit ? amount : -amount))
-      throw Error("Check balance.");
-    return { ...after, hash };
+    hash = (await client.invoke(ids.vault, kind.toLowerCase(), args, signer))
+      .hash;
+    const change = deposit ? amount : kind === "Withdraw" ? -amount : 0n;
+    const loanChange =
+      kind === "Borrow" ? amount : kind === "Repay" ? -amount : 0n;
+    const expectedDeposit = before.deposited + change;
+    for (let i = 0; i < 4; i++) {
+      const after = await sync(s);
+      if (
+        after.private === before.private + change &&
+        after.public === before.public - change + loanChange &&
+        after.debt === before.debt + loanChange &&
+        after.deposited === (expectedDeposit > 0n ? expectedDeposit : 0n)
+      )
+        return { ...after, hash };
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+    throw Error("Check balance.");
   } catch (e) {
     if (hash)
       throw Error(
