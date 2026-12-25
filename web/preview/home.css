@@ -667,6 +667,12 @@ button:hover:not(:disabled),
 a:hover {
   filter: brightness(1.18);
 }
+/* Keep a tap on Next from highlighting the next slide's button. */
+@media (hover: none) {
+  .intro a.cta:hover {
+    filter: none;
+  }
+}
 header,
 .row,
 .brand,

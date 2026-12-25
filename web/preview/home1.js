@@ -30,9 +30,8 @@ const slides = [
     "Connect to see your USDC balance and open your vault. You can also explore first.",
   ],
 ];
-let masked = false;
-function draw() {
-  const route = parent.route,
+export function draw() {
+  const route = window.route,
     n = Number(route) - 1,
     guest = route.includes("guest"),
     page = route.split("-")[0],
@@ -46,8 +45,8 @@ function draw() {
     logo +
     (isDash
       ? '<div class=right><a class=pill href="#wallet">' +
-        (guest ? "Connect wallet" : parent.shortAddress()) +
-        '</a><button aria-label="Toggle balance visibility" onclick="masked=!masked;draw()">' +
+        (guest ? "Connect wallet" : window.shortAddress()) +
+        '</a><button aria-label="Toggle balance visibility" data-toggle-balance>' +
         icon("eye") +
         "</button></div>"
       : "") +
@@ -197,4 +196,3 @@ function draw() {
   document.body.innerHTML = html;
   window.scrollTo(0, 0);
 }
-draw();

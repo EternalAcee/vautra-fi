@@ -11,6 +11,7 @@ try {
     const page = await browser.newPage({
       viewport: { width, height },
       hasTouch: width === 390,
+      isMobile: width === 390,
     });
     page.setDefaultTimeout(6000);
     page.on("pageerror", (err) => {
@@ -69,7 +70,11 @@ try {
     );
     console.log(width, "landing checks passed");
     await page.locator(width === 390 ? ".end button" : ".ghost").click();
-    const app = page.frameLocator("iframe");
+    await page.waitForURL("**/preview/index.html*");
+    // The wallet browser must be able to open the app without about:srcdoc.
+    const app = page;
+    await app.locator(".intro .cta").waitFor();
+    assert.equal(page.frames().length, 1);
     for (let i = 0; i < 4; i++) {
       await app.locator(".intro .cta").click();
       await page.waitForTimeout(270);
@@ -87,6 +92,14 @@ try {
       .filter({ hasText: /browser with Varial/ })
       .waitFor({ timeout: 15000 });
     assert.equal(await page.evaluate(() => window.pos), null);
+    await app.locator(".box .skip").click();
+    await app.locator("[data-toggle-balance]").click();
+    await app.locator('.nav a[href="#Portfolio-guest"]').click();
+    await app.locator('.nav a[href="#Activity-guest"]').click();
+    await app.locator('.nav a[href="#Home-guest"]').click();
+    await app.locator(".actions a").first().click();
+    await app.locator(".choice").waitFor();
+    assert.equal(page.frames().length, 1);
     console.log(
       width,
       "Approved onboarding, Varial only, no simulated fallback",

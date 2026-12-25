@@ -1,18 +1,21 @@
-const money = (x) => parent.gate.format(x),
+import { draw } from "./home1.js";
+
+const money = (x) => window.gate.format(x),
   unit = (x) => money(x) + " USDC";
-(function homeJS() {
-  const s = parent.pos || { wallet: 0n, coll: 0n, debt: 0n, logs: [] },
-    guest = parent.route.includes("guest"),
-    go = parent.go;
-  const original = window.draw;
+
+export function renderHome() {
+  const s = window.pos || { wallet: 0n, coll: 0n, debt: 0n, logs: [] },
+    guest = window.route.includes("guest"),
+    go = window.go;
+  let masked = false;
   function sync() {
     const q = (x) => document.querySelector(x),
       all = (x) => [...document.querySelectorAll(x)];
     const show = (x) => (guest ? "—" : masked ? "••••" : "$" + money(x));
     const intro = q(".intro"),
-      n = Number(parent.route) - 1;
+      n = Number(window.route) - 1;
     if (intro && n < 4) {
-      const v = parent.design;
+      const v = window.design;
       document.body.classList.add("variant" + v);
       const data = [
         [
@@ -56,10 +59,6 @@ const money = (x) => parent.gate.format(x),
           : v === 3
             ? '<div class="number">0' + (n + 1) + " <span>/ 03</span></div>"
             : "";
-      q(".intro").insertAdjacentHTML(
-        "beforeend",
-        '<link rel="stylesheet" href="home.css">',
-      );
       if (v === 1) {
         const defs =
           '<defs><linearGradient id="rim" x2=".8" y2="1"><stop stop-color="#fff1cb"/><stop offset=".26" stop-color="#ff9b46"/><stop offset=".52" stop-color="#9a330a"/><stop offset=".77" stop-color="#ff7022"/><stop offset="1" stop-color="#ffdd9d"/></linearGradient><linearGradient id="face" x2=".45" y2="1"><stop stop-color="#ffb065"/><stop offset=".32" stop-color="#ac4116"/><stop offset=".8" stop-color="#30130d"/><stop offset="1" stop-color="#120c09"/></linearGradient><linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#ffc799" stop-opacity=".78"/><stop offset=".43" stop-color="#39130b" stop-opacity=".92"/><stop offset="1" stop-color="#110d0b"/></linearGradient></defs>';
@@ -76,10 +75,6 @@ const money = (x) => parent.gate.format(x),
           '<g stroke="url(#rim)" stroke-width="5" stroke-linejoin="round"><path d="M62 79Q51 63 76 55L213 24 230 85Z" fill="url(#face)"/><rect x="58" y="64" width="199" height="138" rx="24" fill="url(#glass)"/><rect x="186" y="109" width="82" height="48" rx="18" fill="url(#face)"/><circle cx="210" cy="133" r="6" fill="#ffdfb3"/></g>';
         q(".art").innerHTML =
           '<svg viewBox="0 0 320 240">' + defs + art[n] + "</svg>";
-        q(".intro").insertAdjacentHTML(
-          "beforeend",
-          '<link rel="stylesheet" href="home.css">',
-        );
       }
     }
     const cap = q(".cap span");
@@ -108,7 +103,7 @@ const money = (x) => parent.gate.format(x),
       });
       q(".asset").onclick = null;
     }
-    if (parent.route === "Activity" && s.logs.length) {
+    if (window.route === "Activity" && s.logs.length) {
       const panel = q("article");
       panel.className = "ledger";
       const info = {
@@ -180,13 +175,17 @@ const money = (x) => parent.gate.format(x),
       );
     }
   }
-  window.draw = () => {
-    original();
+  function redraw() {
+    draw();
     sync();
-  };
-  sync();
+  }
+  redraw();
   let connecting = false;
-  document.addEventListener("click", (e) => {
+  document.body.onclick = (e) => {
+    if (e.target.closest("[data-toggle-balance]")) {
+      masked = !masked;
+      return redraw();
+    }
     const link = e.target.closest("a,.asset");
     if (!link || link.disabled || link.closest("#receipt")) return;
     e.preventDefault();
@@ -197,14 +196,14 @@ const money = (x) => parent.gate.format(x),
       const notify = (message) => (status.textContent = message);
       notify("Approve the connection in Varial.");
       link.setAttribute("aria-disabled", "true");
-      parent.connect(notify).catch((error) => {
+      window.connect(notify).catch((error) => {
         notify(error.message || "Varial did not connect. Try again.");
         connecting = false;
         link.removeAttribute("aria-disabled");
       });
       return;
     }
-    if (link.matches("header .pill") && !guest) return parent.accountBox();
+    if (link.matches("header .pill") && !guest) return window.accountBox();
     if (link.matches(".feature,.asset,.actions a"))
       go(
         guest
@@ -214,77 +213,5 @@ const money = (x) => parent.gate.format(x),
             : "Deposit",
       );
     else go(link.getAttribute("href").slice(1));
-  });
-})();
-(function motion() {
-  const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
-  if (document.querySelector(".intro")) return;
-  const all = (s) => Array.from(document.querySelectorAll(s));
-  function play(el, j = 0, modal = false) {
-    if (!el || reduce) return;
-    const mode = modal ? 0 : qVault() ? 2 : 0;
-    function qVault() {
-      return !!document.querySelector("#home");
-    }
-    const start = [
-      { transform: "translateY(" + (modal ? 46 : 28) + "px)", opacity: 0 },
-      { transform: modal ? "scale(.94)" : "translateX(36px)", opacity: 0 },
-      { filter: "blur(9px)", opacity: 0, transform: "scale(.975)" },
-    ][mode];
-    el.getAnimations()
-      .filter((a) => a.id === "study")
-      .forEach((a) => a.cancel());
-    el.animate([start, { transform: "none", filter: "none", opacity: 1 }], {
-      id: "study",
-      duration: [550, 400, 590][mode],
-      delay: Math.min(j, 8) * [65, 38, 42][mode],
-      easing: "cubic-bezier(.18,.78,.22,1)",
-      fill: "backwards",
-    });
-  }
-  function show(d) {
-    play(d, 0, true);
-    Array.from(d.querySelectorAll(".receiptLine,.flex,.choice,.go")).forEach(
-      (e, j) => play(e, j + 1),
-    );
-  }
-  if (document.querySelector("#sheet")) {
-    window.riseSheet = play;
-    if (parent.focusVault) play(document.querySelector("#home"));
-    return;
-  }
-  window.replay = () => {
-    const d = document.querySelector("dialog[open]");
-    if (d) return show(d);
-    if (/^(Portfolio|Activity)/.test(parent.route)) return;
-    all(
-      ".summary,.actions a,.feature,.stats,.cap,.asset,.entry,main>h1,#home article,.info,.box,.choice",
-    ).forEach((e, j) => play(e, j));
-    const active = document.querySelector(".nav .on");
-    if (active && !reduce)
-      active.animate(
-        [{ backgroundColor: "transparent" }, { backgroundColor: "#402719" }],
-        { duration: 480 },
-      );
   };
-  new MutationObserver((list) => {
-    const d = document.querySelector("dialog[open]");
-    if (d && list.some((m) => m.target === d || m.target === document.body))
-      show(d);
-    else if (
-      list.some(
-        (m) =>
-          m.target === document.body &&
-          m.addedNodes.length &&
-          m.addedNodes[0].nodeName !== "DIALOG",
-      )
-    )
-      replay();
-  }).observe(document.body, {
-    attributes: true,
-    attributeFilter: ["open"],
-    childList: true,
-    subtree: true,
-  });
-  replay();
-})();
+}
