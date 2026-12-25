@@ -187,7 +187,7 @@ export function renderHome() {
       return redraw();
     }
     const link = e.target.closest("a,.asset");
-    if (!link || link.disabled || link.closest("#receipt,#vautra-open-varial-wrap")) return;
+    if (!link || link.disabled || link.closest("#receipt")) return;
     e.preventDefault();
     if (link.getAttribute("aria-disabled") === "true" || connecting) return;
     if (link.matches(".choice")) {
