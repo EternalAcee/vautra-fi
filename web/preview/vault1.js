@@ -111,7 +111,7 @@ export function renderVault() {
           ? "Borrowing limit reached."
           : "Repay the loan first."
         : deposit
-          ? s.need || "Fund your Varial wallet with test USDC and reconnect."
+          ? s.need || "Fund your xBull wallet with test USDC and reconnect."
           : s.coll && i === 1
             ? "Deposit more USDC to increase your limit."
             : "Deposit collateral first.";
@@ -180,11 +180,11 @@ export function renderVault() {
     );
     const status = m.querySelector("[role=status]");
     const notify = (text) => (status.textContent = text);
-    notify("Waiting for Varial…");
+    notify("Waiting for xBull…");
     try {
       const result = await window.gate.transact(k, amount, notify);
       if (result.address !== s.address)
-        throw Error("The connected wallet changed. Reconnect Varial.");
+        throw Error("The connected wallet changed. Reconnect xBull.");
       if (!/^[a-f0-9]{64}$/i.test(result.hash))
         throw Error("Check your wallet activity before retrying.");
       s.wallet = result.public;
@@ -229,7 +229,7 @@ export function renderVault() {
           " not confirmed</h2><p class=note role=alert></p><button class=back>Back</button>",
       );
       m.querySelector("[role=alert]").textContent =
-        error.message || "Check Varial before retrying.";
+        error.message || "Check xBull before retrying.";
       m.querySelector(".back").onclick = () => m.close();
     } finally {
       pending = false;

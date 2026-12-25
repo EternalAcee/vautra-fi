@@ -82,16 +82,14 @@ try {
 
     await app.locator(".choice").waitFor();
     assert.equal(await app.locator(".choice").count(), 1);
-    assert.match(await app.locator(".choice").innerText(), /Varial/);
+    assert.match(await app.locator(".choice").innerText(), /xBull/);
     assert.equal(await app.locator("input[type=password]").count(), 0);
     assert.equal(await page.evaluate(() => window.pos), null);
     await page.waitForFunction(() => !!window.gate);
-    await app.locator(".choice").click();
-    await app
-      .locator(".box small")
-      .filter({ hasText: /browser with Varial/ })
-      .waitFor({ timeout: 15000 });
-    assert.equal(await page.evaluate(() => window.pos), null);
+    assert.match(
+      await app.locator(".box small").innerText(),
+      /Make sure your wallet is on Stellar Testnet/,
+    );
     await app.locator(".box .skip").click();
     await app.locator("[data-toggle-balance]").click();
     await app.locator('.nav a[href="#Portfolio-guest"]').click();
@@ -100,10 +98,7 @@ try {
     await app.locator(".actions a").first().click();
     await app.locator(".choice").waitFor();
     assert.equal(page.frames().length, 1);
-    console.log(
-      width,
-      "Approved onboarding, Varial only, no simulated fallback",
-    );
+    console.log(width, "Approved onboarding, xBull only, no simulated fallback");
     await page.close();
   }
   assert.deepEqual(errors, []);

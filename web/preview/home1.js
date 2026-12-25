@@ -54,7 +54,7 @@ export function draw() {
   if (route === "wallet") {
     html +=
       '<div class=box><div class=row><h2>Connect wallet</h2><a href="#4">×</a></div><p>Choose a Stellar wallet. You’ll approve the connection in your wallet.</p>' +
-      ["Varial"]
+      ["xBull"]
         .map(
           (x) =>
             '<a class=choice href="#wallet">' +
@@ -63,7 +63,7 @@ export function draw() {
             "<span>›</span></a>",
         )
         .join("") +
-      '<small role="status">Stellar testnet</small><a class=skip style="text-align:center" href="#Home-guest">Skip for now</a></div>';
+      '<small role="status">Make sure your wallet is on Stellar Testnet</small><a class=skip style="text-align:center" href="#Home-guest">Skip for now</a></div>';
   } else if (!isDash) {
     const [a, b, c] = slides[n];
     html +=

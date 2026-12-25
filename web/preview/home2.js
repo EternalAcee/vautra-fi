@@ -194,10 +194,10 @@ export function renderHome() {
       connecting = true;
       const status = document.querySelector(".box small");
       const notify = (message) => (status.textContent = message);
-      notify("Approve the connection in Varial.");
+      notify("Approve the connection in xBull.");
       link.setAttribute("aria-disabled", "true");
       window.connect(notify).catch((error) => {
-        notify(error.message || "Varial did not connect. Try again.");
+        notify(error.message || "xBull did not connect. Try again.");
         connecting = false;
         link.removeAttribute("aria-disabled");
       });

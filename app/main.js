@@ -1,11 +1,4 @@
-import {
-  isConnected,
-  requestAccess,
-  getNetwork,
-  getAddress,
-  signMessage,
-  signTransaction,
-} from "@stellar/freighter-api";
+import { xBullWalletConnect } from "@creit.tech/xbull-wallet-connect";
 import {
   Address,
   Asset,
@@ -65,13 +58,45 @@ function format(n) {
 }
 let session,
   busy = false;
-async function checkWallet(address) {
-  const net = await getNetwork();
-  if (net.error || net.networkPassphrase !== networkPassphrase)
-    throw Error("Switch Varial to Stellar Testnet and reconnect.");
-  const a = await getAddress();
-  if (a.error || a.address !== address)
-    throw Error("Varial account changed. Reconnect your wallet.");
+function decodeSignature(raw) {
+  const value = String(raw || "").trim();
+  if (/^[a-f0-9]{128}$/i.test(value)) return Buffer.from(value, "hex");
+  return Buffer.from(value, "base64");
+}
+function createXBullWallet(address) {
+  return {
+    address,
+    async checkWallet(expected) {
+      if (address !== expected)
+        throw Error("xBull account changed. Reconnect your wallet.");
+    },
+    async signMessage(message, opts = {}) {
+      const bridge = new xBullWalletConnect();
+      try {
+        const result = await bridge.signMessage(message, {
+          address: opts.address ?? address,
+          networkPassphrase: opts.networkPassphrase ?? networkPassphrase,
+        });
+        return result;
+      } finally {
+        bridge.closeConnections();
+      }
+    },
+    async signTransaction(xdr, opts = {}) {
+      const bridge = new xBullWalletConnect();
+      try {
+        const signedTxXdr = await bridge.sign({
+          xdr,
+          publicKey: opts.address ?? address,
+          network: opts.networkPassphrase ?? networkPassphrase,
+        });
+        return { signedTxXdr };
+      } finally {
+        bridge.closeConnections();
+      }
+    },
+    disconnect() {},
+  };
 }
 async function publicBalance(address) {
   let account;
@@ -81,7 +106,7 @@ async function publicBalance(address) {
     if (e.response?.status === 404 || e.response?.statusCode === 404)
       return {
         value: 0n,
-        need: "Fund this address with test XLM, add test USDC in Varial and reconnect.",
+        need: "Fund this address with test XLM, add test USDC in xBull and reconnect.",
       };
     throw Error("Cannot reach Stellar testnet.");
   }
@@ -91,7 +116,7 @@ async function publicBalance(address) {
   if (!line?.is_authorized)
     return {
       value: 0n,
-      need: "Add testnet USDC in Varial and reconnect before depositing.",
+      need: "Add testnet USDC in xBull and reconnect before depositing.",
     };
   return { value: units(line.balance), need: null };
 }
@@ -124,32 +149,27 @@ async function sync(s) {
   };
 }
 async function openWallet() {
-  if (
-    window.stellar?.platform === "mobile" &&
-    window.stellar.provider === "freighter"
-  ) {
-    const { connectMobile } = await import("/runtime/mobile-wallet.js");
-    return connectMobile(() => {
-      session = null;
-      window.dispatchEvent(new Event("vautra-wallet-disconnected"));
-    });
+  const bridge = new xBullWalletConnect();
+  try {
+    const address = await bridge.connect();
+    if (!address) throw Error("Connection declined in xBull.");
+    return createXBullWallet(address);
+  } catch (error) {
+    throw Error(error?.message || "Connection declined in xBull.");
+  } finally {
+    bridge.closeConnections();
   }
-  if (!(await isConnected()).isConnected)
-    throw Error("Open this site in a browser with Varial installed.");
-  const { address, error } = await requestAccess();
-  if (error || !address) throw Error("Connection declined in Varial.");
-  return { address, checkWallet, signMessage, signTransaction };
 }
 async function connect(status = () => {}) {
   if (busy) throw Error("A request is in progress.");
   busy = true;
   let wallet;
   try {
-    status("Opening Varial…");
+    status("Opening xBull…");
     wallet = await openWallet();
     return await loadWallet(wallet, status);
   } catch (error) {
-    await wallet?.disconnect?.().catch(() => {});
+    await wallet?.disconnect?.();
     throw error;
   } finally {
     busy = false;
@@ -169,22 +189,22 @@ async function loadWallet(wallet, status) {
   )
     throw Error("Unexpected testnet configuration.");
   // This deterministic SEP-53 signature is secret. Never persist or submit it.
-  status("Sign the message in Varial to access your confidential balance.");
+  status("Sign the message in xBull to access your confidential balance.");
   const msg = new TextDecoder().decode(skSigningMessage(ids.token, address));
   const response = await wallet.signMessage(msg, {
     networkPassphrase,
     address,
   });
-  if (response.error || !response.signedMessage)
-    throw Error("Varial message signature required to access the vault.");
-  const signature = Buffer.from(response.signedMessage, "base64");
+  if (response?.error || !response?.signedMessage)
+    throw Error("xBull message signature required to access the vault.");
+  const signature = decodeSignature(response.signedMessage);
   if (
     !Keypair.fromPublicKey(address).verify(
       Buffer.from(skSigningPayload(ids.token, address)),
       signature,
     )
   )
-    throw Error("Invalid Varial signature.");
+    throw Error("Invalid xBull signature.");
   const derived = deriveSk(signature, ids.token, address);
   const keys = deriveKeys(derived.sk, derived.addrF);
   const cursor =
@@ -206,7 +226,7 @@ async function loadWallet(wallet, status) {
 async function transact(kind, amount, status = () => {}) {
   const s = session;
   if (!s || busy)
-    throw Error("Reconnect Varial or wait for the active transaction.");
+    throw Error("Reconnect xBull or wait for the active transaction.");
   if (
     !["Deposit", "Borrow", "Repay", "Withdraw"].includes(kind) ||
     typeof amount !== "bigint" ||
@@ -237,13 +257,13 @@ async function transact(kind, amount, status = () => {}) {
       async sign(tx) {
         if (session !== s) throw Error("Wallet disconnected.");
         await s.wallet.checkWallet(address);
-        status("Approve in Varial.");
+        status("Approve in xBull.");
         const { signedTxXdr, error } = await s.wallet.signTransaction(tx, {
           networkPassphrase,
           address,
         });
         if (error || !signedTxXdr)
-          throw Error("Transaction declined in Varial.");
+          throw Error("Transaction declined in xBull.");
         const signed = TransactionBuilder.fromXDR(
           signedTxXdr,
           networkPassphrase,

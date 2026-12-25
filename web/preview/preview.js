@@ -63,9 +63,9 @@ window.accountBox = function (confirm = false) {
     '<button class="close" aria-label="Close">×</button>' +
     (confirm
       ? '<h3>Do you want to disconnect?</h3><p></p><button class="go">Disconnect</button><button class="cancel">Cancel</button>'
-      : '<h3>Wallet options</h3><p></p><button data-provider="Varial" disabled>Varial　✓</button><button class="exit">Disconnect</button>');
+      : '<h3>Wallet options</h3><p></p><button data-provider="xBull" disabled>xBull　✓</button><button class="exit">Disconnect</button>');
   d.querySelector("p").textContent =
-    (confirm ? "Varial · " : "") + shortAddress();
+    (confirm ? "xBull · " : "") + shortAddress();
   d.querySelector(".close").onclick = () => d.close();
   if (confirm) {
     d.querySelector(".cancel").onclick = () => accountBox();
