@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const site = process.argv[2] || "http://127.0.0.1:4173";
 const width = Number(process.argv[3] || 390);
-const p = await browser.newPage({
+let p = await browser.newPage({
   viewport: { width, height: width > 600 ? 900 : 844 },
   hasTouch: width < 600,
   isMobile: width < 600,
@@ -61,6 +61,27 @@ try {
   await go("refresh");
   assert.equal(await el("balance").textContent(), "0.25");
   await p.screenshot({ path: "work/balance" + width + ".png", fullPage: true });
+  // Move the encrypted snapshot to a fresh, isolated browser context.
+  const original = await el("address").textContent();
+  const download = p.waitForEvent("download");
+  await el("backup").click();
+  const file = await (await download).path();
+  const next = await browser.newPage({
+    viewport: { width, height: 844 },
+    hasTouch: width < 600,
+    isMobile: width < 600,
+  });
+  await next.goto(site + "/app/");
+  await next.locator("#enter:enabled").waitFor();
+  await next.locator("#file").setInputFiles(file);
+  await next.getByText("Restore your wallet").waitFor();
+  p = next;
+  await el("password").fill(pass);
+  await go("enter");
+  await go("refresh");
+  assert.equal(await el("address").textContent(), original);
+  assert.equal(await el("balance").textContent(), "0.25");
+  console.log("Encrypted recovery verified");
   await el("withdraw").click();
   await el("max").click();
   await go("send");

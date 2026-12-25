@@ -261,7 +261,7 @@ button:disabled {
   flex: 1;
 }
 #status {
-  position: sticky;
+  position: static;
   bottom: 14px;
   margin: 20px auto;
   max-width: 930px;
@@ -271,6 +271,10 @@ button:disabled {
   color: #ffe0c2;
   overflow-wrap: anywhere;
   z-index: 3;
+}
+body:has(#enter:disabled) #status {
+  position: sticky;
+  pointer-events: none;
 }
 #status:empty {
   display: none;
