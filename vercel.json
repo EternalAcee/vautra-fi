@@ -3,6 +3,7 @@
   "installCommand": "npm ci --ignore-scripts",
   "outputDirectory": "web",
   "redirects": [
+    { "source": "/app/", "destination": "/", "permanent": false },
     { "source": "/app/:path*", "destination": "/", "permanent": false }
   ],
   "headers": [
