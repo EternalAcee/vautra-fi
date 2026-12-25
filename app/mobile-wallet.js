@@ -1,63 +1,75 @@
-import { SignClient } from "@walletconnect/sign-client";
+import { UniversalProvider } from "@walletconnect/universal-provider";
+import { createAppKit } from "@reown/appkit/core";
+import { mainnet } from "@reown/appkit/networks";
 
 const chain = "stellar:testnet";
 const methods = ["stellar_signMessage", "stellar_signXDR"];
-let clientPromise;
+const varialWalletId =
+  "997a355c8f682468706a76cff1b004a7115f505fb962dac54b6e9b442dd1c380";
+const providerEvents = ["session_delete", "session_update", "session_event", "disconnect"];
+let statePromise;
 
-function initClient() {
+async function initClient() {
   const projectId = process.env.WALLETCONNECT_PROJECT_ID;
   if (!projectId)
     throw Error("Vautra mobile pairing is awaiting configuration.");
-  // Keep WalletConnect request history, including recovery signatures, in memory.
-  const data = new Map();
-  return SignClient.init({
+  const metadata = {
+    name: "Vautra Fi",
+    description: "USDC vault on Stellar testnet",
+    url: location.origin,
+    icons: [location.origin + "/assets/mark.png"],
+  };
+  const provider = await UniversalProvider.init({
     projectId,
     logger: "silent",
-    storage: {
-      getKeys: async () => [...data.keys()],
-      getEntries: async () => [...data.entries()],
-      getItem: async (key) => data.get(key),
-      setItem: async (key, value) => {
-        data.set(key, value);
-      },
-      removeItem: async (key) => {
-        data.delete(key);
-      },
-    },
-    metadata: {
-      name: "Vautra Fi",
-      description: "USDC vault on Stellar testnet",
-      url: location.origin,
-      icons: [location.origin + "/assets/mark.png"],
-    },
+    metadata,
   });
+  const modal = createAppKit({
+    projectId,
+    networks: [mainnet],
+    universalProvider: provider,
+    manualWCControl: true,
+    featuredWalletIds: [varialWalletId],
+    metadata,
+  });
+  return { provider, modal };
 }
 
 export async function connectMobile(onDisconnect) {
-  clientPromise ??= initClient().catch((error) => {
-    clientPromise = undefined;
+  statePromise ??= initClient().catch((error) => {
+    statePromise = undefined;
     throw error;
   });
-  const client = await clientPromise;
-  const { uri, approval } = await client.connect({
-    requiredNamespaces: {
-      stellar: { chains: [chain], methods, events: ["accountsChanged"] },
-    },
-  });
-  if (!uri) throw Error("Retry pairing with Varial.");
-  const approved = approval();
-  location.assign("freighterwallet://wc?uri=" + encodeURIComponent(uri));
-  const { topic } = await approved;
+  const { provider, modal } = await statePromise;
+  const onDisplayUri = (uri) => {
+    modal.open({ uri });
+  };
+  provider.on("display_uri", onDisplayUri);
+  let session;
+  try {
+    session = await provider.connect({
+      namespaces: {
+        stellar: { chains: [chain], methods, events: ["accountsChanged"] },
+      },
+    });
+  } finally {
+    provider.off("display_uri", onDisplayUri);
+    await modal.close().catch(() => {});
+  }
+  if (!session) throw Error("Retry pairing with Varial.");
+  const { topic } = session;
   let active = true;
   function currentAddress() {
     if (!active) throw Error("Reconnect Varial.");
-    const session = client.session.get(topic);
-    const namespace = session.namespaces[chain] ?? session.namespaces.stellar;
+    const activeSession = provider.session ?? session;
+    const namespace =
+      activeSession?.namespaces[chain] ?? activeSession?.namespaces.stellar;
     const account = namespace?.accounts.find((id) =>
       id.startsWith(chain + ":"),
     );
     if (
-      session.expiry <= Date.now() / 1000 ||
+      !activeSession ||
+      activeSession.expiry <= Date.now() / 1000 ||
       !account ||
       !methods.every((method) => namespace.methods.includes(method))
     ) {
@@ -67,41 +79,27 @@ export async function connectMobile(onDisconnect) {
   }
   function clear() {
     active = false;
-    for (const event of [
-      "session_delete",
-      "session_expire",
-      "session_update",
-      "session_event",
-    ])
-      client.off(event, changed);
+    for (const event of providerEvents) provider.off(event, changed);
+    provider.client?.off?.("session_expire", changed);
   }
   async function disconnect() {
     clear();
-    if (client.session.keys.includes(topic))
-      await client.disconnect({
-        topic,
-        reason: { code: 6000, message: "Disconnected" },
-      });
+    if (provider.session) await provider.disconnect();
   }
   function changed(event) {
-    if (event.topic !== topic) return;
+    const eventTopic = event?.topic ?? event?.data;
+    if (eventTopic && eventTopic !== topic) return;
     if (
-      event.params?.event &&
+      event?.params?.event &&
       !["accountsChanged", "chainChanged"].includes(event.params.event.name)
     )
       return;
     clear();
     onDisconnect();
   }
-  for (const event of [
-    "session_delete",
-    "session_expire",
-    "session_update",
-    "session_event",
-  ])
-    client.on(event, changed);
-  const request = (method, params) =>
-    client.request({ topic, chainId: chain, request: { method, params } });
+  for (const event of providerEvents) provider.on(event, changed);
+  provider.client?.on?.("session_expire", changed);
+  const request = (method, params) => provider.request({ method, params }, chain);
   try {
     const address = currentAddress();
     return {
