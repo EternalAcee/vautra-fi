@@ -67,9 +67,11 @@ async function deploy(name, wasm, args) {
   const hash = name + "Hash";
   if (!d[hash]) {
     const code = readFileSync(
-      "work/stellar-contracts-0.8.0/target/wasm32v1-none/release/confidential_" +
-        wasm +
-        "_example.wasm",
+      name === "router"
+        ? "contracts/target/wasm32v1-none/release/vautra.wasm"
+        : "work/stellar-contracts-0.8.0/target/wasm32v1-none/release/confidential_" +
+            wasm +
+            "_example.wasm",
     );
     d[hash] = Buffer.from(
       await send(Operation.uploadContractWasm({ wasm: code })),
@@ -144,5 +146,8 @@ await deploy("token", "compliant_token", [
     { type: { policy: ["symbol"], sac_passthrough: ["symbol"] } },
   ),
 ]);
-console.log("Verified", d.token, await client.confidentialBalance(admin));
+await deploy("router", "vautra", [addr(d.token)]);
+if (scValToNative(await client.simulate(d.router, "token", [])) !== d.token)
+  throw Error("Wrong router token");
+console.log("Verified", d.router, d.token);
 writeFileSync("testnet/deployment.json", JSON.stringify(d, null, 2) + "\n");

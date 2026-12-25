@@ -38,7 +38,7 @@ function draw() {
     page = route.split("-")[0],
     isDash = ["Home", "Portfolio", "Activity"].includes(page);
   const suffix = guest ? "-guest" : "",
-    vault = guest ? "guest-vault-c.html" : "empty-vault-c.html";
+    vault = "#Deposit";
   document.body.className = isDash ? "dash" : n < 4 ? "introSky" : "";
   const logo = '<a class=brand href="#1">Vautra</a>';
   let html =
@@ -46,7 +46,7 @@ function draw() {
     logo +
     (isDash
       ? '<div class=right><a class=pill href="#wallet">' +
-        (guest ? "Connect wallet" : "GDK7…M5Q2") +
+        (guest ? "Connect wallet" : parent.shortAddress()) +
         '</a><button aria-label="Toggle balance visibility" onclick="masked=!masked;draw()">' +
         icon("eye") +
         "</button></div>"
@@ -55,16 +55,16 @@ function draw() {
   if (route === "wallet") {
     html +=
       '<div class=box><div class=row><h2>Connect wallet</h2><a href="#4">×</a></div><p>Choose a Stellar wallet. You’ll approve the connection in your wallet.</p>' +
-      ["Freighter", "xBull", "WalletConnect"]
+      ["Freighter"]
         .map(
           (x) =>
-            '<a class=choice href="#Home">' +
+            '<a class=choice href="#wallet">' +
             icon("Portfolio") +
             x +
             "<span>›</span></a>",
         )
         .join("") +
-      '<small>Preview only · No wallet access requested</small><a class=skip style="text-align:center" href="#Home-guest">Skip for now</a></div>';
+      '<small role="status">Stellar testnet</small><a class=skip style="text-align:center" href="#Home-guest">Skip for now</a></div>';
   } else if (!isDash) {
     const [a, b, c] = slides[n];
     html +=
@@ -100,9 +100,8 @@ function draw() {
         : "") +
       "</div>";
   } else {
-    const home = page === "Home",
-      hide = masked || guest,
-      val = (x) => (guest ? "—" : masked ? "••••" : x);
+    const home = page === "Home";
+
     const coin = "<div class=coin>＄</div>";
     html +=
       "<main><div class=summary>" +
@@ -110,7 +109,7 @@ function draw() {
         ? "<h1>Activity</h1>"
         : (home ? "Wallet balance" : "Total portfolio value") +
           "<h1>" +
-          val("$620<span>.00</span>") +
+          "—" +
           "</h1>") +
       (home
         ? "<div class=actions>" +
@@ -129,7 +128,7 @@ function draw() {
         '<article style="padding:26px">' +
         (guest
           ? "Connect your wallet to see your activity."
-          : "Your deposits, loans and repayments will appear here.") +
+          : "Your deposits and withdrawals from this session will appear here.") +
         "</article>";
     else {
       html += home
@@ -138,17 +137,12 @@ function draw() {
           '">' +
           coin +
           "<div>USDC vault<small>Borrow up to 50%</small></div><div>" +
-          val("$0.00") +
+          "—" +
           "<small>Collateral</small></div><b>›</b></a>"
         : "<article class=stats>" +
           ["Wallet", "Collateral", "Borrowed"]
             .map(
-              (x, j) =>
-                "<div><small>" +
-                x +
-                "</small><b>" +
-                val(j ? "$0.00" : "$620.00") +
-                "</b></div>",
+              (x, j) => "<div><small>" + x + "</small><b>" + "—" + "</b></div>",
             )
             .join("") +
           "</article>";
@@ -174,9 +168,9 @@ function draw() {
               "<small>" +
               name +
               "</small></div></div><div class=price>" +
-              (j ? "—" : home ? "$1.00" : val("$620.00")) +
+              (j ? "—" : home ? "$1.00" : "—") +
               "<small>" +
-              (j ? "Unavailable" : val("620 USDC")) +
+              (j ? "Unavailable" : "—") +
               "</small></div></button>",
           )
           .join("") +

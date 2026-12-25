@@ -1,92 +1,7 @@
-(() => {
-  const providers = ["Freighter", "xBull", "WalletConnect"],
-    key = "vautraMockProvider";
-  let current =
-    localStorage.getItem(key) ||
-    sessionStorage.getItem("lastMock") ||
-    providers[0];
-  const onHome = typeof window.draw === "function";
-  const base = location.pathname.includes("deposit-")
-    ? "deposit-home.html"
-    : "vautra-flow-c.html";
-  function popup(confirm = false) {
-    document.querySelector("#accountBox")?.remove();
-    const d = document.createElement("dialog");
-    d.id = "accountBox";
-    document.body.append(d);
-    d.innerHTML =
-      '<button class="close" aria-label="Close">×</button>' +
-      (confirm
-        ? "<h3>Do you want to disconnect?</h3><p>" +
-          current +
-          ' · GDK7…M5Q2</p><button class="go">Disconnect</button><button class="cancel">Cancel</button><label><input type="checkbox"> Remember me</label><p>Return directly to Home on this device.</p>'
-        : "<h3>Wallet options</h3><p>GDK7…M5Q2</p>" +
-          providers
-            .map(
-              (p) =>
-                '<button data-provider="' +
-                p +
-                '">' +
-                p +
-                (p === current ? "　✓" : "") +
-                "</button>",
-            )
-            .join("") +
-          '<button class="exit">Disconnect</button>');
-    d.querySelector(".close").onclick = () => d.close();
-    if (confirm) {
-      d.querySelector("input").checked = !!localStorage.getItem(key);
-      d.querySelector(".cancel").onclick = () => popup();
-      d.querySelector(".go").onclick = () => {
-        const saved = d.querySelector("input").checked;
-        if (saved) localStorage.setItem(key, current);
-        else localStorage.removeItem(key);
-        d.close();
-        parent.go("Home-guest");
-      };
-    } else {
-      d.querySelector(".exit").onclick = () => popup(true);
-      d.querySelectorAll("[data-provider]").forEach(
-        (b) =>
-          (b.onclick = () => {
-            current = b.dataset.provider;
-            sessionStorage.setItem("lastMock", current);
-            d.close();
-          }),
-      );
-    }
-    d.showModal();
-  }
-  document.addEventListener(
-    "click",
-    (e) => {
-      const a = e.target.closest("header .pill");
-      if (
-        a &&
-        !location.hash.includes("guest") &&
-        a.textContent.includes("GDK7")
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        popup();
-        return;
-      }
-      const choice = e.target.closest(".choice");
-      if (choice) {
-        current =
-          providers[
-            Array.from(document.querySelectorAll(".choice")).indexOf(choice)
-          ];
-        sessionStorage.setItem("lastMock", current);
-      }
-    },
-    true,
-  );
-})();
-const money = (x) => (x / 100).toFixed(2),
+const money = (x) => parent.gate.format(x),
   unit = (x) => money(x) + " USDC";
 (function homeJS() {
-  const s = parent.pos,
+  const s = parent.pos || { wallet: 0n, coll: 0n, logs: [] },
     guest = parent.route.includes("guest"),
     go = parent.go;
   const original = window.draw;
@@ -171,23 +86,28 @@ const money = (x) => (x / 100).toFixed(2),
     if (cap) {
       cap.textContent = "Price";
       q(".summary h1").textContent = show(
-        q(".feature") ? s.wallet : s.wallet + s.coll - s.debt,
+        q(".feature") ? s.wallet : s.wallet + s.coll,
       );
       if (q(".feature"))
         q(".feature div:nth-child(3)").innerHTML =
           show(s.coll) + "<small>Collateral</small>";
       all(".stats b").forEach(
-        (el, j) => (el.textContent = show([s.wallet, s.coll, s.debt][j])),
+        (el, j) =>
+          (el.textContent = j === 2 ? "—" : show([s.wallet, s.coll][j])),
       );
       all(".asset .price").forEach(
         (p, j) =>
           (p.innerHTML =
-            ["$1.00", "$0.1148", "$47,177.00", "$1,532.20", "$59.17"][j] +
-            (!j && !guest && s.wallet
+            (j ? "—" : "$1.00") +
+            (!j && !guest
               ? "<small>" + (masked ? "••••" : unit(s.wallet)) + "</small>"
               : "")),
       );
       all(".actions a").forEach((el, j) => {
+        if (j === 1) {
+          el.setAttribute("aria-disabled", "true");
+          return;
+        }
         el.style.opacity = 1;
         el.href = "#" + ["Deposit", "Borrow", "Withdraw"][j];
       });
@@ -198,8 +118,7 @@ const money = (x) => (x / 100).toFixed(2),
       panel.className = "ledger";
       const info = {
         Deposit: ["Deposit", "↘", "Wallet → Vault"],
-        Borrow: ["Borrow", "↗", "Pool → Wallet"],
-        Repay: ["Repayment", "↙", "Wallet → Pool"],
+
         Withdraw: ["Withdrawal", "↖", "Vault → Wallet"],
       };
       const num = (v) => (masked ? "••••" : unit(v));
@@ -220,7 +139,7 @@ const money = (x) => (x / 100).toFixed(2),
             "<time>" +
             time(t) +
             '</time></span><span class="sum">' +
-            (masked ? "" : ["Deposit", "Repay"].includes(k) ? "−" : "+") +
+            (masked ? "" : k === "Deposit" ? "−" : "+") +
             num(v) +
             "<em>Confirmed</em></span><b>›</b></button>",
         )
@@ -233,7 +152,7 @@ const money = (x) => (x / 100).toFixed(2),
       all(".entry").forEach(
         (el, j) =>
           (el.onclick = () => {
-            const { k, v, t, w, c, d } = s.logs[j];
+            const { k, v, t, w, c, hash } = s.logs[j];
             modal.innerHTML =
               '<button aria-label="Close">×</button><span style="color:#ff913f">Confirmed</span><h2>' +
               info[k][0] +
@@ -244,7 +163,12 @@ const money = (x) => (x / 100).toFixed(2),
               line("Transfer", info[k][2]) +
               line("Wallet after", num(w)) +
               line("Collateral after", num(c)) +
-              line("Loan after", num(d));
+              line(
+                "Transaction",
+                '<a target="_blank" rel="noopener noreferrer" href="https://stellar.expert/explorer/testnet/tx/' +
+                  encodeURIComponent(hash) +
+                  '">View on Stellar Expert ↗</a>',
+              );
             modal.querySelector("button").onclick = () => modal.close();
             modal.onclick = (e) => {
               if (
@@ -263,10 +187,26 @@ const money = (x) => (x / 100).toFixed(2),
     sync();
   };
   sync();
+  let connecting = false;
   document.addEventListener("click", (e) => {
     const link = e.target.closest("a,.asset");
-    if (!link || link.disabled) return;
+    if (!link || link.disabled || link.closest("#receipt")) return;
     e.preventDefault();
+    if (link.getAttribute("aria-disabled") === "true" || connecting) return;
+    if (link.matches(".choice")) {
+      connecting = true;
+      const status = document.querySelector(".box small");
+      const notify = (message) => (status.textContent = message);
+      notify("Approve the connection in Freighter.");
+      link.setAttribute("aria-disabled", "true");
+      parent.connect(notify).catch((error) => {
+        notify(error.message || "Freighter did not connect. Try again.");
+        connecting = false;
+        link.removeAttribute("aria-disabled");
+      });
+      return;
+    }
+    if (link.matches("header .pill") && !guest) return parent.accountBox();
     if (link.matches(".feature,.asset,.actions a"))
       go(
         guest

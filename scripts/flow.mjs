@@ -69,36 +69,28 @@ try {
     );
     console.log(width, "landing checks passed");
     await page.locator(width === 390 ? ".end button" : ".ghost").click();
-    await page.waitForURL("**/app/");
-    await page.locator("#enter:enabled").waitFor();
-    await page.goto(base + "preview/index.html");
     const app = page.frameLocator("iframe");
     for (let i = 0; i < 4; i++) {
       await app.locator(".intro .cta").click();
       await page.waitForTimeout(270);
     }
-    await app.locator(".choice").first().click();
-    await app.locator(".actions a").first().click();
-    for (const [k, val] of [
-      ["Deposit", "400"],
-      ["Borrow", "150"],
-      ["Repay", null],
-      ["Withdraw", "400"],
-    ]) {
-      await app.locator(".tabs button.active").filter({ hasText: k }).waitFor();
-      if (val) await app.locator("#amount").fill(val);
-      await app.locator("#action").click();
-      await app.locator("#sheet .cta").click();
-      await app.locator("#sheet .cta").click();
-      await app.locator("#sheet .successTitle").waitFor();
-      await app.locator("#sheet .cta").click();
-    }
-    const pos = await page.evaluate(() => window.pos);
-    assert.deepEqual(
-      [pos.wallet, pos.coll, pos.debt, pos.logs.length],
-      [62000, 0, 0, 4],
+
+    await app.locator(".choice").waitFor();
+    assert.equal(await app.locator(".choice").count(), 1);
+    assert.match(await app.locator(".choice").innerText(), /Freighter/);
+    assert.equal(await app.locator("input[type=password]").count(), 0);
+    assert.equal(await page.evaluate(() => window.pos), null);
+    await page.waitForFunction(() => !!window.gate);
+    await app.locator(".choice").click();
+    await app
+      .locator(".box small")
+      .filter({ hasText: /browser with Freighter/ })
+      .waitFor({ timeout: 15000 });
+    assert.equal(await page.evaluate(() => window.pos), null);
+    console.log(
+      width,
+      "Approved onboarding, Freighter only, no simulated fallback",
     );
-    console.log(width, "approved simulation complete");
     await page.close();
   }
   assert.deepEqual(errors, []);

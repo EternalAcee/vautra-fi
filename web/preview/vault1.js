@@ -1,178 +1,73 @@
-(() => {
-  const providers = ["Freighter", "xBull", "WalletConnect"],
-    key = "vautraMockProvider";
-  let current =
-    localStorage.getItem(key) ||
-    sessionStorage.getItem("lastMock") ||
-    providers[0];
-  const onHome = typeof window.draw === "function";
-  const base = location.pathname.includes("deposit-")
-    ? "deposit-home.html"
-    : "vautra-flow-c.html";
-  function popup(confirm = false) {
-    document.querySelector("#accountBox")?.remove();
-    const d = document.createElement("dialog");
-    d.id = "accountBox";
-    document.body.append(d);
-    d.innerHTML =
-      '<button class="close" aria-label="Close">×</button>' +
-      (confirm
-        ? "<h3>Do you want to disconnect?</h3><p>" +
-          current +
-          ' · GDK7…M5Q2</p><button class="go">Disconnect</button><button class="cancel">Cancel</button><label><input type="checkbox"> Remember me</label><p>Return directly to Home on this device.</p>'
-        : "<h3>Wallet options</h3><p>GDK7…M5Q2</p>" +
-          providers
-            .map(
-              (p) =>
-                '<button data-provider="' +
-                p +
-                '">' +
-                p +
-                (p === current ? "　✓" : "") +
-                "</button>",
-            )
-            .join("") +
-          '<button class="exit">Disconnect</button>');
-    d.querySelector(".close").onclick = () => d.close();
-    if (confirm) {
-      d.querySelector("input").checked = !!localStorage.getItem(key);
-      d.querySelector(".cancel").onclick = () => popup();
-      d.querySelector(".go").onclick = () => {
-        const saved = d.querySelector("input").checked;
-        if (saved) localStorage.setItem(key, current);
-        else localStorage.removeItem(key);
-        d.close();
-        parent.go("Home-guest");
-      };
-    } else {
-      d.querySelector(".exit").onclick = () => popup(true);
-      d.querySelectorAll("[data-provider]").forEach(
-        (b) =>
-          (b.onclick = () => {
-            current = b.dataset.provider;
-            sessionStorage.setItem("lastMock", current);
-            d.close();
-          }),
-      );
-    }
-    d.showModal();
-  }
-  document.addEventListener(
-    "click",
-    (e) => {
-      const a = e.target.closest("header .pill");
-      if (
-        a &&
-        !location.hash.includes("guest") &&
-        a.textContent.includes("GDK7")
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        popup();
-        return;
-      }
-      const choice = e.target.closest(".choice");
-      if (choice) {
-        current =
-          providers[
-            Array.from(document.querySelectorAll(".choice")).indexOf(choice)
-          ];
-        sessionStorage.setItem("lastMock", current);
-      }
-    },
-    true,
-  );
-})();
-const money = (x) => (x / 100).toFixed(2),
+const money = (x) => parent.gate.format(x),
   unit = (x) => money(x) + " USDC";
 (function vaultJS() {
-  const q = (x) => document.querySelector(x),
+  const q = (selector) => document.querySelector(selector),
     s = parent.pos,
     go = parent.go,
     k = parent.route,
-    keys = ["Deposit", "Borrow", "Repay", "Withdraw"],
-    i = keys.indexOf(k),
+    deposit = k === "Deposit",
     m = q("#sheet"),
     input = q("#amount"),
     action = q("#action"),
-    hint = q("#hint");
-  const left = Math.max(0, Math.floor(s.coll / 2) - s.debt),
-    max = [s.wallet, left, s.debt, s.debt ? 0 : s.coll][i];
+    hint = q("#hint"),
+    noun = deposit ? "deposit" : "withdrawal",
+    max = deposit ? s.wallet : s.coll;
   q(".logo").onclick = (e) => {
     e.preventDefault();
     go("Home");
   };
   window.activityView = (on) => go(on ? "Activity" : "Deposit");
-  q("#wallet").textContent = "GDK7…M5Q2";
+  q("#wallet").onclick = () => parent.accountBox();
+  q("#wallet").textContent = parent.shortAddress();
   q("#balance").textContent = money(s.coll);
-  q("#available").textContent = unit(left);
-  q("#debt").textContent = unit(s.debt);
   q("#status").textContent = s.coll
     ? "Your collateral balance is confidential."
-    : "Deposit USDC to start borrowing.";
-  const ltv = s.coll ? (s.debt / s.coll) * 100 : 0;
-  q("#bar").style.width = ltv * 2 + "%";
-  q("#ltv").textContent = +ltv.toFixed(2) + "% loan-to-value";
-  keys.forEach((x, j) => {
-    let b = document.createElement("button");
+    : "Deposit USDC to open your vault.";
+  ["Deposit", "Borrow", "Repay", "Withdraw"].forEach((x) => {
+    const b = document.createElement("button");
     b.textContent = x;
     b.className = k === x ? "active" : "";
+    b.disabled = x === "Borrow" || x === "Repay";
     b.onclick = () => go(x);
-    b.disabled = (j === 2 && !s.debt) || (j === 3 && !!s.debt);
     q(".tabs").append(b);
   });
-  q("#label").textContent = i === 2 ? "Full repayment" : k + " amount";
-  q("#funds").textContent = [
-    "Wallet balance",
-    "Available to borrow",
-    "Wallet balance",
-    "Unlocked collateral",
-  ][i];
-  q("#limit").textContent = unit(i === 2 ? s.wallet : max);
-  input.readOnly = i === 2;
-  if (i === 2) input.value = money(max);
-  q("#max").hidden = i === 2;
+  q("#label").textContent = k + " amount";
+  q("#funds").textContent = deposit ? "Wallet balance" : "Unlocked collateral";
+  q("#limit").textContent = unit(max);
   action.insertAdjacentHTML(
     "beforebegin",
     '<div class="flex dim" style="margin-top:12px"><span>' +
-      [
-        "Borrowing limit after deposit",
-        "Full repayment",
-        "Collateral to unlock",
-        "Remaining collateral",
-      ][i] +
+      (deposit ? "Vault after deposit" : "Remaining collateral") +
       '</span><span id="credit"></span></div>',
   );
-  const noun = ["deposit", "loan", "repayment", "withdrawal"][i];
-  let v = 0,
-    phase = 0;
+  function readAmount() {
+    try {
+      const n = parent.gate.units(input.value.trim());
+      return n > 0n && n <= max ? n : null;
+    } catch {
+      return null;
+    }
+  }
   function update() {
-    v = Math.round(Number(input.value) * 100);
-    const ok = /^\d+(\.\d{1,2})?$/.test(input.value) && v > 0 && v <= max;
-    q("#credit").textContent = ok
-      ? unit([Math.floor((s.coll + v) / 2), s.debt + v, s.coll, s.coll - v][i])
+    const amount = readAmount();
+    q("#credit").textContent = amount
+      ? unit(deposit ? s.coll + amount : s.coll - amount)
       : "—";
-    action.disabled = !ok;
+    action.disabled = !amount;
     action.textContent = "Review " + noun;
     hint.textContent =
-      input.value && !ok
+      input.value && !amount
         ? "Enter up to " + unit(max) + "."
-        : [
-            "Deposit amounts are public on Stellar.",
-            "Borrow up to 50% of your collateral.",
-            "Full repayment required.",
-            "Withdrawal amounts are public on Stellar.",
-          ][i];
+        : deposit
+          ? "Deposit amounts are public on Stellar."
+          : "Withdrawal amounts are public on Stellar.";
     if (!max) {
-      const target = s.debt ? "Repay" : "Deposit";
-      action.disabled = k === target;
-      action.textContent = target + " USDC";
-      action.onclick = () => go(target);
-      hint.textContent = s.debt
-        ? "Repay the loan first."
-        : i === 0
-          ? "No USDC available."
-          : "Deposit collateral first.";
+      hint.textContent = deposit
+        ? s.need || "Fund your Freighter wallet with test USDC and reconnect."
+        : "Deposit collateral first.";
+      action.disabled = deposit;
+      action.textContent = "Deposit USDC";
+      action.onclick = () => go("Deposit");
     }
   }
   input.oninput = update;
@@ -180,101 +75,103 @@ const money = (x) => (x / 100).toFixed(2),
     input.value = money(max);
     update();
   };
-  action.onclick = () => step(1);
+  action.onclick = () => {
+    const amount = readAmount();
+    if (amount) review(amount);
+  };
   update();
+
   const row = (a, b) => "<div class=flex>" + a + "<b>" + b + "</b></div>";
-  function step(n) {
-    const rise = (n === 1 && phase === 0) || n === 4;
-    phase = n;
-    if (n === 0) {
-      m.close();
-      return;
-    }
-    const w = s.wallet + (i === 0 || i === 2 ? -v : v),
-      c = s.coll + (i === 0 ? v : i === 3 ? -v : 0),
-      d = s.debt + (i === 1 ? v : i === 2 ? -v : 0);
-    const total = "<div class=big>" + unit(v) + "</div>";
-    let html = "<small>Stellar · USDC</small>",
-      label = "",
-      back = "";
-    if (n === 1) {
-      html +=
-        "<h2>Review " +
-        noun +
-        "</h2>" +
-        total +
-        row("Wallet after " + noun, unit(w)) +
-        row("Vault collateral", unit(c)) +
-        row(
-          i === 0 ? "Borrowing limit" : "Outstanding loan",
-          unit(i === 0 ? Math.floor(c / 2) : d),
-        ) +
-        "<p class=note>" +
-        [
-          "Your deposit amount is public on Stellar.",
-          "Repay in full before withdrawing your collateral.",
-          "Your collateral stays in the vault until you withdraw it.",
-          "Your withdrawal amount is public on Stellar.",
-        ][i] +
-        "</p>";
-      label = "Continue to wallet";
-      back = "Back";
-    }
-    if (n === 2) {
-      html =
-        "<small>Wallet approval · Preview</small><h2>Approve " +
-        noun +
-        "?</h2>" +
-        total +
-        row("Account", "GDK7…M5Q2") +
-        row("Network", "Stellar testnet") +
-        "<p class=note>Simulation only. No funds will move.</p>";
-      label = "Approve " + noun;
-      back = "Decline";
-    }
-    if (n === 3) {
-      html +=
-        '<div class="badge spin"></div><h2>Confirming ' +
-        noun +
-        "</h2>" +
-        row("Status", "Pending");
-      setTimeout(() => step(4), 1100);
-    }
-    if (n === 4) {
-      Object.assign(s, { wallet: w, coll: c, debt: d });
-      s.logs.unshift({ k, v, t: Date.now(), w, c, d });
-      html +=
-        '<h2 class="successTitle"><svg class=done viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4"><circle cx="32" cy="32" r="29"/><path d="M17 32l10 10 20-20" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>' +
-        [
-          "Deposit confirmed",
-          "Loan confirmed",
-          "Loan repaid",
-          "Withdrawal confirmed",
-        ][i] +
-        "</span></h2>" +
-        row(k, unit(v)) +
-        row("Wallet balance", unit(w)) +
-        row("Vault collateral", unit(c)) +
-        row("Outstanding loan", unit(d));
-      label = "View my vault";
-    }
-    if (label) html += "<button class=cta>" + label + "</button>";
-    if (back) html += "<button class=back>" + back + "</button>";
+  const head = "<small>Stellar · USDC</small>";
+  let pending = false,
+    confirmed = false;
+  function sheet(html, animate) {
     m.getAnimations().forEach((a) => a.cancel());
     m.innerHTML = html;
     if (!m.open) m.showModal();
-    if (rise) window.riseSheet(m, 0, true);
-    if (label)
-      m.querySelector(".cta").onclick = () =>
-        n === 4
-          ? go(["Borrow", "Repay", "Withdraw", "Deposit"][i], true)
-          : step(n + 1);
-    if (back) m.querySelector(".back").onclick = () => step(n - 1);
+    if (animate) window.riseSheet?.(m, 0, true);
+  }
+  function review(amount) {
+    const w = deposit ? s.wallet - amount : s.wallet + amount;
+    const c = deposit ? s.coll + amount : s.coll - amount;
+    sheet(
+      head +
+        "<h2>Review " +
+        noun +
+        "</h2><div class=big>" +
+        unit(amount) +
+        "</div>" +
+        row("Wallet after " + noun, unit(w)) +
+        row("Vault collateral", unit(c)) +
+        row("Account", parent.shortAddress()) +
+        "<p class=note>Your " +
+        noun +
+        " amount is public on Stellar.</p>" +
+        "<button class=cta>Continue to wallet</button><button class=back>Back</button>",
+      true,
+    );
+    m.querySelector(".cta").onclick = () => submit(amount);
+    m.querySelector(".back").onclick = () => m.close();
+  }
+  async function submit(amount) {
+    if (pending || confirmed) return;
+    pending = true;
+    sheet(
+      head +
+        '<div class="badge spin"></div><h2>Confirming ' +
+        noun +
+        "</h2><p class=note role=status></p>",
+    );
+    const status = m.querySelector("[role=status]");
+    const notify = (text) => (status.textContent = text);
+    notify("Waiting for Freighter…");
+    try {
+      const result = await parent.gate.transact(k, amount, notify);
+      if (result.address !== s.address)
+        throw Error("The connected wallet changed. Reconnect Freighter.");
+      if (!/^[a-f0-9]{64}$/i.test(result.hash))
+        throw Error("Check your wallet activity before retrying.");
+      s.wallet = result.public;
+      s.coll = result.private;
+      s.registered = result.registered;
+      s.logs.unshift({
+        k,
+        v: amount,
+        t: Date.now(),
+        w: s.wallet,
+        c: s.coll,
+        hash: result.hash,
+      });
+      confirmed = true;
+      sheet(
+        head +
+          '<h2 class="successTitle"><svg class=done viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4"><circle cx="32" cy="32" r="29"/><path d="M17 32l10 10 20-20" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>' +
+          (deposit ? "Deposit confirmed" : "Withdrawal confirmed") +
+          "</span></h2>" +
+          row(k, unit(amount)) +
+          row("Wallet balance", unit(s.wallet)) +
+          row("Vault collateral", unit(s.coll)) +
+          "<button class=cta>View my vault</button>",
+        true,
+      );
+      m.querySelector(".cta").onclick = () => go("Deposit", true);
+    } catch (error) {
+      sheet(
+        head +
+          "<h2>" +
+          (deposit ? "Deposit" : "Withdrawal") +
+          " not confirmed</h2><p class=note role=alert></p><button class=back>Back</button>",
+      );
+      m.querySelector("[role=alert]").textContent =
+        error.message || "Check Freighter before retrying.";
+      m.querySelector(".back").onclick = () => m.close();
+    } finally {
+      pending = false;
+    }
   }
   m.oncancel = (e) => {
-    e.preventDefault();
-    if (phase === 4) m.querySelector(".cta").click();
-    else if (phase < 3) step(0);
+    if (pending || confirmed) e.preventDefault();
+    if (confirmed) go("Deposit", true);
   };
 })();
 (function motion() {

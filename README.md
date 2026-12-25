@@ -1,65 +1,39 @@
 # Vautra Fi
 
-[Open the app](https://vautra-fi.vercel.app/app/) · [Landing page](https://vautra-fi.vercel.app/) · [Testnet contract](https://stellar.expert/explorer/testnet/contract/CDNVOOABDY7ELTLQ2UOWEEOYSBJ22LFXIASNVO6J22SBA3TBMFNLP455) · [MIT license](LICENSE)
+## Gate 1 · Stellar testnet only
 
-Vautra wraps Stellar testnet USDC in an OpenZeppelin Confidential Token. You can verify your confidential balance locally and withdraw to the same wallet. The borrowing calculator illustrates the planned loan product. Lending is still a simulation under `/preview/`.
+[Open the landing page](https://vautra-fi.vercel.app/) · [MIT license](LICENSE)
 
-## Try it on a phone or computer
+The landing page opens the approved walkthrough. Follow **Launch app → Connect wallet → Freighter**. Use a browser that exposes the Freighter API. A responsive viewport alone cannot provide wallet access. The Freighter extension is now distributed as [Varial](https://stellar.org/blog/foundation-news/freighter-is-now-varial). This build uses the Freighter API. Borrow and Repay are disabled.
 
-Use a current browser with WebAssembly and cross-origin isolation. Open the site directly, outside an embedded viewer. Use test assets only.
+### Reproduce from a fresh wallet
 
-1. Create a test wallet with a unique password. Save an encrypted backup. Each visitor has a separate Stellar keypair generated in their browser. No extension, developer account or server-side signing is required.
-2. Choose **Activate wallet**. Friendbot supplies free test XLM and your wallet opens a trustline for test USDC.
-3. Choose **Get 1 test USDC**. This exchanges up to 10 test XLM for exactly 1 test USDC on the Stellar testnet order book. Availability varies. Alternatively, copy the public address and send test USDC from another wallet or the [Circle faucet](https://faucet.circle.com/).
-4. Enter **0.25** and choose **Deposit & wrap**. The first deposit generates a registration proof. The wrapper takes public USDC and credits a confidential receiving balance. A separate merge makes it spendable. If interrupted, check activity and use **Finish wrap** for a pending deposit.
-5. **Check balance** syncs ledger events, verifies the local openings against the contract and displays the result. Expect 0.75 public and 0.25 confidential USDC. Lock and unlock to check persistence.
-6. Select **Withdraw**, **Max**, then **Withdraw to wallet**. A locally generated proof authorizes the withdrawal. Check for 1 public and 0 confidential USDC. Activity links open the individual transactions on Stellar Expert.
+1. Set Freighter to Stellar testnet. Fund the public address with test XLM, add the USDC trustline for issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` and obtain 1 test USDC from the [Circle faucet](https://faucet.circle.com/) or a testnet transfer.
+2. Approve the connection and the SDK’s confidential account message in Freighter. The message signature is used locally to recover the account keys. It is never sent to a contract. Vautra never asks for a seed, password or backup.
+3. Select **Deposit**, enter 0.25 USDC and review. **Continue to wallet** requests a single transaction signature. The [router](contracts/src/lib.rs) calls registration on first use, deposit and merge within one Soroban invocation. If any call fails, the whole operation rolls back.
+4. Verify a wallet balance of 0.75 USDC and collateral of 0.25 USDC. Reconnect and verify the recovered opening against the on-chain commitment.
+5. **Withdraw** 0.25 USDC. Approve the separate withdrawal transaction. Verify 1 public USDC and zero collateral. Record both transaction hashes from Activity.
 
-Save a fresh backup after changes. Restore it in a fresh browser with the same password. There is no password reset. Losing both local data and a usable backup loses wallet access. Use one device at a time. Sync at least weekly because the RPC event history is limited. Old backups may miss events permanently. Stellar testnet resets can also remove assets and contracts.
+The balance is reconstructed from recent ledger events in memory. Public deposits, withdrawals and addresses may reveal the balance by inference. The wrapper has an auditor. This testnet build has no historical indexer and recovery can fail after RPC history expires.
 
-## What is private
+### Checkpoint
 
-The wrapper stores commitments instead of plaintext internal balances. **Deposit and withdrawal amounts and account addresses remain public**. In this deposit-only demo an observer can often infer the full balance from those movements. This does not provide anonymity. The suite has a designated auditor, administrative roles and updatable verification keys. The demo does not implement SPP or private lending.
+[Deployment IDs and circuit registrations](testnet/deployment.json) · [OpenZeppelin SDK walkthrough](https://docs.openzeppelin.com/stellar-contracts/tokens/confidential/build-with-the-sdk)
 
-The browser signs on Stellar testnet, derives confidential keys with the SDK, generates proofs using Noir and bb.js, and checks registered verification keys against pinned artifacts before proving. It stores the wallet, cached openings and receipts encrypted locally with AES-GCM and a PBKDF2-derived key. Vercel hosts static files. GitHub stores source and documentation. Neither service processes the transactions. The browser contacts Stellar services directly and the proof library downloads public proving parameters.
+- [Router upload](https://stellar.expert/explorer/testnet/tx/7eea286946d2a13fb175d46fca2e4fa0a6abfa796ae040ff8eb12afe1fb66520) confirmed at ledger 6429200.
+- [Router deployment](https://stellar.expert/explorer/testnet/tx/a6373ffd65563978a3985df1c8318292a8fee19b4bc1b3c69f8151ece37f6b16) confirmed at ledger 6429201.
+A fresh Freighter account completed the following testnet cycle. The extension displayed the name Varial, version 5.55.0. Account [GBOHXE6ERZDTU4OZWTJREATSAEQP2U6TXS7R5UA5ME3W5JHBZZTRGNJI](https://stellar.expert/explorer/testnet/account/GBOHXE6ERZDTU4OZWTJREATSAEQP2U6TXS7R5UA5ME3W5JHBZZTRGNJI) used free test assets only.
 
-## Verified round trip
+| Transaction | Ledger | Evidence |
+| --- | --- | --- |
+| [Trustline and test USDC funding](https://stellar.expert/explorer/testnet/tx/289b9ce1a53421a101aa7e9e77675e94d323c980b35b7d921915d06c263acf0c) | Before deposit | 1.00 test USDC |
+| [Deposit and wrap](https://stellar.expert/explorer/testnet/tx/4120c77276cb7d2f62c00447c2d225a3ba3199ec9a2f036095ec32d1b8058383) | 6432926 | One operation, one Freighter signature, register → deposit → merge. 0.75 public, 0.25 confidential |
+| [Withdrawal](https://stellar.expert/explorer/testnet/tx/f908b91f5cb63cb87d13801097cffd5a91379f08d61402c75dba1fc067ea8af8) | 6432944 | One operation and one signature. 1.00 public, 0.00 confidential |
 
-A desktop test wallet exchanged test XLM for 1 USDC, deposited 0.25 USDC, recovered the 0.25 spendable balance after unlocking and withdrew it in full.
+Between the two vault transactions, a new page load and Freighter message signature recovered the 0.25 USDC balance. The wallet ran in Chromium, including a phone-sized viewport. A physical mobile wallet was not tested.
 
-[Register](https://stellar.expert/explorer/testnet/tx/070e5d91d32b75544140063c9f0329788f222497e328af21f485c493fb305a61) · [Deposit](https://stellar.expert/explorer/testnet/tx/fc5e6c6142ba3e07f891e0e82c283f58bd233ee7452f49d205136dd1f4087b29) · [Merge](https://stellar.expert/explorer/testnet/tx/19209b0ec13aa5a0b1eb64df760b23ad4dbf8b889317ad43008f4af1e4ba9626) · [Withdrawal](https://stellar.expert/explorer/testnet/tx/66bdf07034effb3e5cb7829a0ef652cb221eef87ca3b7ea7820898ef0aa7325b)
+### Local build
 
-## Run locally
+Use Node.js 22.12 or newer. Run `npm ci --ignore-scripts`, `npm run build`, then `npm run dev`. Open [the homepage](http://127.0.0.1:4173/). Rebuild after changes to the app module. The local server supplies the cross-origin isolation headers needed by the prover.
 
-Use Node.js 22.12 or newer. From a clean clone run
-
-```sh
-npm ci --ignore-scripts
-npm run build
-npm run dev
-```
-
-Open [localhost](http://127.0.0.1:4173/app/). The server exposes only `web/` and sets the COOP and COEP headers needed for local proof generation. Rebuild after changing `app/`. Vercel uses the same install and build commands. Never upload the local tools, test keys or work directory.
-
-- `npm run check` checks landing page syntax. `npm run test:ui` uses installed Chrome to check the landing interactions, Launch links and the separate loan simulation.
-- `node scripts/browser.mjs http://127.0.0.1:4173 390` exercises the live testnet cycle with a disposable wallet in Chrome. Use 1440 for desktop. The test spends free test XLM and writes screenshots under ignored `work/`.
-- `npm run test:design` is an optional visual comparison requiring the original walkthrough and ridge artwork in the parent directory.
-
-## Contracts and developer tests
-
-The [deployment record](testnet/deployment.json) lists the USDC Stellar Asset Contract, token, verifier, auditor and six key registrations. The [OpenZeppelin walkthrough](https://docs.openzeppelin.com/stellar-contracts/tokens/confidential/build-with-the-sdk) describes the pinned 0.8.0 suite. This project directly deploys the compliant token with SAC authorization enabled and no additional allowlist, so anyone with a valid trustline can participate. This is a holder-controlled wrapper. The separate Rust lending vault in `contracts/` only exports a version query.
-
-For development only, `npm run testnet:setup` creates local borrower and liquidity test accounts, requests test XLM and opens trustlines. `npm run testnet:check` verifies both. `node testnet/smoke.mjs` uses the local borrower on testnet for a 0.25 USDC round trip. Keep `.local/` private.
-
-To create a separate deployment in a fresh clone, install Stellar CLI 30.1 and Rust with wasm32v1-none. Extract OpenZeppelin stellar-contracts v0.8.0 into `work/stellar-contracts-0.8.0`. In that directory run `stellar contract build --package` separately for confidential-verifier-example, confidential-auditor-example and confidential-compliant-token-example. Run testnet setup, then `node testnet/deploy.mjs` from the project root. This uses the local liquidity test account for deployment administration, generates a private auditor key, writes new public IDs and changes the wallet namespace. Rebuild afterward. Existing deployments need no setup for visitors.
-
-The pinned confidential client is experimental. npm audit flags the transitive TOML parser in the compatible Stellar SDK. The app does not parse user TOML. Do not use real funds.
-
-## Roadmap
-
-1. Landing page and testnet environment.
-2. Confidential USDC registration, deposit, merge, balance recovery and withdrawal.
-3. Smart account policy and per-user collateral locking. Verify that outstanding debt prevents all exit paths.
-4. Prefunded testnet pool, 50% total debt ceiling, zero demo interest and fees, full repayment and release.
-5. Re-test the core flow from a clean clone and publish the lending walkthrough.
-6. Only after the core passes, evaluate Stellar Private Payments for stronger counterparty privacy.
+With Chrome installed, `npm run test:ui` checks both landing layouts, the approved onboarding, and the missing-extension path. It does not sign transactions. `npm run contracts:build` uses the Stellar CLI and Rust wasm32v1-none target to build the router.

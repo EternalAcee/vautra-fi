@@ -1,211 +1,297 @@
-import { Wallet, token, units, format } from "./wallet.js";
-import { backup, vault } from "./storage.js";
+import {
+  isConnected,
+  requestAccess,
+  getNetwork,
+  getAddress,
+  signMessage,
+  signTransaction,
+} from "@stellar/freighter-api";
+import {
+  Address,
+  Asset,
+  Networks,
+  Keypair,
+  TransactionBuilder,
+  xdr,
+  nativeToScVal,
+  scValToNative,
+  Horizon,
+} from "@stellar/stellar-sdk";
+import {
+  ChainClient,
+  StateEngine,
+  MemoryStore,
+  deriveSk,
+  deriveKeys,
+  skSigningPayload,
+  skSigningMessage,
+  pointToBytes,
+  buildRegisterWitness,
+  encodeRegisterData,
+  buildWithdrawWitness,
+  submitWithdraw,
+} from "stellar-confidential-token-sdk";
+import ids from "../testnet/deployment.json" with { type: "json" };
 import { prove } from "./proof.js";
-const $ = (id) => document.getElementById(id);
-const explorer = "https://stellar.expert/explorer/testnet/";
-$("explorer").href = explorer + "contract/" + token;
-let wallet,
-  storage,
-  balance,
-  shown = false,
-  out = false,
-  busy = false,
-  raw = backup();
-function mode() {
-  $("enter").disabled = false;
-  $("enter").textContent = raw ? "Unlock wallet" : "Create test wallet";
-  $("title").textContent = raw ? "Unlock your wallet" : "Create a test wallet";
-  if (raw) {
-    $("password").autocomplete = "current-password";
-    $("intro").textContent =
-      "Enter your password to open the encrypted wallet on this device.";
-    $("restore").hidden = true;
-  }
+
+const networkPassphrase = Networks.TESTNET;
+const usdc = new Asset(
+  "USDC",
+  "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+);
+const horizon = new Horizon.Server("https://horizon-testnet.stellar.org");
+const client = new ChainClient({
+  rpcUrl: "https://soroban-testnet.stellar.org",
+  networkPassphrase,
+  contracts: ids,
+});
+const scale = 10000000n;
+function units(s) {
+  if (!/^\d{1,12}(\.\d{1,7})?$/.test(s))
+    throw Error("Enter USDC with up to seven decimal places.");
+  const [a, b = ""] = s.split(".");
+  const amount = BigInt(a) * scale + BigInt(b.padEnd(7, "0"));
+  if (amount > 9223372036854775807n) throw Error("Amount too large.");
+  return amount;
 }
-mode();
-$("file").onchange = async () => {
-  const f = $("file").files[0];
-  if (!f || f.size > 100000)
-    return message("Select a Vautra backup under 100 KB.", true);
-  raw = await f.text();
-  mode();
-  $("title").textContent = "Restore your wallet";
-};
-function message(s, err = false) {
-  $("status").className = err ? "error" : "";
-  $("status").textContent = s;
-}
-function render() {
-  if (!wallet) return;
-  $("address").textContent = wallet.address;
-  $("public").textContent = balance ? format(balance.public) + " USDC" : "—";
-  $("balance").textContent =
-    shown && balance ? format(balance.private) : "••••";
-  $("reveal").textContent = shown ? "Hide" : "Show";
-  $("ledger").textContent = !balance
-    ? "Refresh to verify your balance"
-    : balance.ledger
-      ? "Verified against ledger " + balance.ledger
-      : "Your first deposit registers your confidential keys.";
-  $("activate").hidden = !balance || balance.trust;
-  $("fund").hidden = !balance?.trust;
-  $("source").textContent = balance?.trust
-    ? "Exchange up to 10 free test XLM for 1 test USDC, or send test USDC to your address."
-    : "Activate with free test XLM and open a USDC trustline.";
-  $("deposit").setAttribute("aria-pressed", String(!out));
-  $("withdraw").setAttribute("aria-pressed", String(out));
-  $("send").textContent = out ? "Withdraw to wallet" : "Deposit & wrap";
-  $("hint").textContent = out
-    ? "Your withdrawal amount and wallet address will be public."
-    : "The deposit is public. Your browser verifies the wrapped balance locally.";
-  $("merge").hidden = !balance?.pending;
-  $("send").hidden = !!balance?.pending;
-  if (balance?.pending)
-    $("hint").textContent =
-      "A deposit has settled. Finish wrapping before continuing. You won’t be charged another deposit.";
-  $("send").disabled =
-    busy || !balance?.trust || !(out ? balance.private : balance.public);
-  $("max").disabled = busy || !balance;
-  $("activity").hidden = !wallet.data.receipts.length;
-  $("receipts").replaceChildren(
-    ...wallet.data.receipts.map(({ hash, label }) => {
-      const a = document.createElement("a");
-      a.href = explorer + "tx/" + encodeURIComponent(hash);
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.textContent = label;
-      const span = document.createElement("span");
-      span.textContent = hash.slice(0, 8) + "…" + hash.slice(-6) + " ↗";
-      a.append(span);
-      return a;
-    }),
+function format(n) {
+  return (
+    n / scale +
+    "." +
+    String(n % scale)
+      .padStart(7, "0")
+      .replace(/0{1,5}$/, "")
   );
 }
-async function refresh() {
-  balance = undefined;
-  render();
-  balance = await wallet.sync();
-  render();
+let session,
+  busy = false;
+async function checkWallet(address) {
+  const net = await getNetwork();
+  if (net.error || net.networkPassphrase !== networkPassphrase)
+    throw Error("Switch Freighter to Stellar Testnet and reconnect.");
+  const a = await getAddress();
+  if (a.error || a.address !== address)
+    throw Error("Freighter account changed. Reconnect your wallet.");
 }
-async function run(action) {
-  if (busy) return;
-  busy = true;
-  document.querySelectorAll("button,input").forEach((b) => (b.disabled = true));
+async function publicBalance(address) {
+  let account;
   try {
-    message("Checking Stellar testnet…");
-    await action();
-    await refresh();
-    message(
-      !balance.trust
-        ? "Activate your wallet to get started."
-        : !balance.public && !balance.private && !balance.pending
-          ? "Wallet ready. Get test USDC to make your first deposit."
-          : "Balances updated. Keep a current backup and sync at least weekly.",
-    );
+    account = await horizon.loadAccount(address);
   } catch (e) {
-    const code = e.response?.data?.extras?.result_codes?.operations?.[0];
-    const reason =
-      code === "op_too_few_offers" || code === "op_over_sendmax"
-        ? "No exchange offer right now. Try again or send test USDC to this wallet."
-        : code || String(e.message).split("\n")[0].slice(0, 160);
-    if (wallet)
-      try {
-        await refresh();
-      } catch {}
-    message(reason + " Check activity before retrying.", true);
+    if (e.response?.status === 404 || e.response?.statusCode === 404)
+      return {
+        value: 0n,
+        need: "Fund this address with test XLM, add test USDC in Freighter and reconnect.",
+      };
+    throw Error("Cannot reach Stellar testnet.");
+  }
+  const line = account.balances.find(
+    (b) => b.asset_code === usdc.code && b.asset_issuer === usdc.issuer,
+  );
+  if (!line?.is_authorized)
+    return {
+      value: 0n,
+      need: "Add testnet USDC in Freighter and reconnect before depositing.",
+    };
+  return { value: units(line.balance), need: null };
+}
+async function sync(s) {
+  const [balance, account] = await Promise.all([
+    publicBalance(s.address),
+    client.confidentialBalance(s.address),
+  ]);
+  let value = 0n;
+  if (account) {
+    if (
+      !Buffer.from(pointToBytes(account.spendingKey)).equals(
+        Buffer.from(pointToBytes(s.keys.Y)),
+      )
+    )
+      throw Error("Confidential account does not match this wallet.");
+    const state = await s.engine.sync();
+    value = state.spendable.v;
+  }
+  return {
+    address: s.address,
+    public: balance.value,
+    need: balance.need,
+    private: value,
+    registered: !!account,
+  };
+}
+async function connect(status = () => {}) {
+  if (busy) throw Error("A request is in progress.");
+  session = null;
+  status("Opening Freighter…");
+  if (!(await isConnected()).isConnected)
+    throw Error("Open this site in a browser with Freighter installed.");
+  const { address, error } = await requestAccess();
+  if (error || !address) throw Error("Connection declined in Freighter.");
+  await checkWallet(address);
+  const [network, wrapped] = await Promise.all([
+    client.server.getNetwork(),
+    client.simulate(ids.router, "token", []),
+  ]);
+  if (
+    network.passphrase !== networkPassphrase ||
+    scValToNative(wrapped) !== ids.token ||
+    usdc.contractId(networkPassphrase) !== ids.underlying
+  )
+    throw Error("Unexpected testnet configuration.");
+  // This deterministic SEP-53 signature is secret. Never persist or submit it.
+  status("Sign the message in Freighter to access your confidential balance.");
+  const msg = new TextDecoder().decode(skSigningMessage(ids.token, address));
+  const response = await signMessage(msg, { networkPassphrase, address });
+  if (response.error || !response.signedMessage)
+    throw Error("Freighter message signature required to access the vault.");
+  const signature = Buffer.from(response.signedMessage, "base64");
+  if (
+    !Keypair.fromPublicKey(address).verify(
+      Buffer.from(skSigningPayload(ids.token, address)),
+      signature,
+    )
+  )
+    throw Error("Invalid Freighter signature.");
+  const derived = deriveSk(signature, ids.token, address);
+  const keys = deriveKeys(derived.sk, derived.addrF);
+  const cursor =
+    Number(localStorage.getItem("start:" + ids.token + address)) || 1;
+  const engine = new StateEngine({
+    client,
+    keys,
+    address,
+    store: new MemoryStore(),
+    fromLedger: cursor,
+  });
+  const next = { address, keys, engine };
+  status("Checking Stellar testnet…");
+  const result = await sync(next);
+  await checkWallet(address);
+  session = next;
+  return result;
+}
+async function transact(kind, amount, status = () => {}) {
+  const s = session;
+  if (!s || busy)
+    throw Error("Reconnect Freighter or wait for the active transaction.");
+  if (
+    !["Deposit", "Withdraw"].includes(kind) ||
+    typeof amount !== "bigint" ||
+    amount <= 0n
+  )
+    throw Error("Invalid transaction.");
+  busy = true;
+  let hash;
+  try {
+    const { address, keys } = s;
+    await checkWallet(address);
+    const before = await sync(s);
+    if (before.need) throw Error(before.need);
+    const deposit = kind === "Deposit";
+    if (amount > (deposit ? before.public : before.private))
+      throw Error("Insufficient USDC.");
+    const signer = {
+      publicKey: address,
+      async sign(tx) {
+        if (session !== s) throw Error("Wallet disconnected.");
+        await checkWallet(address);
+        status("Approve in Freighter.");
+        const { signedTxXdr, error } = await signTransaction(tx, {
+          networkPassphrase,
+          address,
+        });
+        if (error || !signedTxXdr)
+          throw Error("Transaction declined in Freighter.");
+        const signed = TransactionBuilder.fromXDR(
+          signedTxXdr,
+          networkPassphrase,
+        );
+        const original = TransactionBuilder.fromXDR(tx, networkPassphrase);
+        if (
+          signed.source !== address ||
+          !Buffer.from(original.hash()).equals(Buffer.from(signed.hash())) ||
+          !signed.signatures.some((sig) =>
+            Keypair.fromPublicKey(address).verify(
+              signed.hash(),
+              sig.signature(),
+            ),
+          )
+        )
+          throw Error("Invalid transaction signature.");
+        if (session !== s) throw Error("Wallet disconnected.");
+        status("Confirming on Stellar testnet…");
+        return signedTxXdr;
+      },
+    };
+    const proof = async (name, inputs) => {
+      const key = await client.simulate(ids.verifier, "get_verification_key", [
+        xdr.ScVal.scvU32(deposit ? 0 : 1),
+      ]);
+      return prove(name, inputs, key.bytes());
+    };
+    status(deposit ? "Preparing deposit…" : "Preparing withdrawal…");
+    if (deposit) {
+      let registration = xdr.ScVal.scvVoid();
+      if (!before.registered) {
+        localStorage.setItem(
+          "start:" + ids.token + address,
+          String(await client.latestLedger()),
+        );
+        const witness = buildRegisterWitness(keys, address);
+        registration = encodeRegisterData(
+          witness,
+          await proof("register", witness.inputs),
+        );
+      }
+      // A single host invocation, one wallet signature and one transaction hash.
+      const args = [
+        new Address(address).toScVal(),
+        nativeToScVal(amount, { type: "i128" }),
+        registration,
+      ];
+      hash = (await client.invoke(ids.router, "deposit", args, signer)).hash;
+    } else {
+      const { v, r } = await s.engine.spendableForProof();
+      const witness = buildWithdrawWitness({
+        keys,
+        v,
+        r,
+        amount,
+        kAudS: await client.auditorKey(0),
+      });
+      hash = (
+        await submitWithdraw(
+          client,
+          signer,
+          address,
+          address,
+          amount,
+          witness,
+          await proof("withdraw", witness.inputs),
+        )
+      ).hash;
+    }
+    const after = await sync(s);
+    if (after.private !== before.private + (deposit ? amount : -amount))
+      throw Error("Check balance.");
+    return { ...after, hash };
+  } catch (e) {
+    if (hash)
+      throw Error(
+        "Confirmed on Stellar. Reconnect to refresh your balance. Do not resubmit. " +
+          hash,
+      );
+    throw e;
   } finally {
     busy = false;
-    document
-      .querySelectorAll("button,input")
-      .forEach((b) => (b.disabled = false));
-    render();
   }
 }
-$("open").onsubmit = (e) => {
-  e.preventDefault();
-  run(async () => {
-    if (!raw && backup())
-      throw Error("Wallet already exists. Reload this page.");
-    storage = await vault(
-      $("password").value,
-      raw ? null : await Wallet.create(),
-      raw,
-    );
-    const next = new Wallet(
-      storage.data,
-      storage.store,
-      async (s, hash) => {
-        if (hash) await storage.persist();
-        render();
-        message(s);
-      },
-      prove,
-    );
-    await storage.persist();
-    wallet = next;
-    $("password").value = "";
-    $("gate").hidden = true;
-    $("lock").hidden = $("desk").hidden = false;
-    render();
-  });
-};
-$("lock").onclick = () => location.reload();
-$("activate").onclick = () => run(() => wallet.activate());
-$("fund").onclick = () => run(() => wallet.fund());
-$("refresh").onclick = () =>
-  run(async () => {
-    shown = true;
-  });
-$("merge").onclick = () => run(() => wallet.merge());
-$("reveal").onclick = () => {
-  shown = !shown;
-  render();
-};
-$("copy").onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(wallet.address);
-    message("Wallet address copied.");
-  } catch {
-    message("Select the address above to copy it.");
-  }
-};
-$("backup").onclick = () => {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(
-    new Blob([backup()], { type: "application/json" }),
-  );
-  link.download = "vautra-" + wallet.address.slice(0, 8) + ".json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  message(
-    "Keep your encrypted backup safe. Restore it on a fresh browser with your password.",
-  );
-};
-for (const id of ["deposit", "withdraw"])
-  $(id).onclick = () => {
-    out = id === "withdraw";
-    $("amount").value = "";
-    render();
-  };
-$("max").onclick = () => {
-  $("amount").value = format(out ? balance.private : balance.public);
-};
-$("transfer").onsubmit = (e) => {
-  e.preventDefault();
-  run(async () => {
-    const n = units($("amount").value.trim());
-    if (!n) throw Error("Enter an amount above zero.");
-    if (out) await wallet.withdraw(n);
-    else await wallet.deposit(n);
-    $("amount").value = "";
-  });
-};
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    shown = false;
-    render();
-  }
-});
-window.addEventListener("storage", (e) => {
-  if (e.key === "vautra-testnet-v1:" + token) location.reload();
+window.gate = Object.freeze({
+  connect,
+  format,
+  units,
+  transact,
+  disconnect() {
+    session = null;
+  },
 });
