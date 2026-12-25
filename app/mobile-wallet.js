@@ -1,6 +1,4 @@
 import { UniversalProvider } from "@walletconnect/universal-provider";
-import { createAppKit } from "@reown/appkit/core";
-import { mainnet } from "@reown/appkit/networks";
 
 const chain = "stellar:testnet";
 const methods = [
@@ -10,15 +8,16 @@ const methods = [
   "stellar_signAuthEntry",
 ];
 const requiredMethods = ["stellar_signMessage", "stellar_signXDR"];
-const varialWalletId =
-  "997a355c8f682468706a76cff1b004a7115f505fb962dac54b6e9b442dd1c380";
+// Varial's exact registered redirect scheme from WalletConnect Explorer API
+// (https://explorer-api.walletconnect.com/v3/wallets — id 997a355c8f682468706a76cff1b004a7115f505fb962dac54b6e9b442dd1c380)
+const varialRedirectBase = "freighterwallet://wc-redirect";
 const providerEvents = [
   "session_delete",
   "session_update",
   "session_event",
   "disconnect",
 ];
-let statePromise;
+let providerPromise;
 
 function extractAccountAddress(session) {
   const namespace =
@@ -33,7 +32,42 @@ function extractAccountAddress(session) {
   return { namespace, account, address };
 }
 
-async function initClient() {
+function buildVarialDeepLink(uri) {
+  return `${varialRedirectBase}?uri=${encodeURIComponent(uri)}`;
+}
+
+function openVarialApp(url) {
+  if (typeof location !== "undefined" && typeof location.assign === "function") {
+    location.assign(url);
+  }
+}
+
+function renderOpenVarialAction(deepLink, onCancel) {
+  if (typeof document === "undefined") return () => {};
+  const box = document.querySelector(".box");
+  if (!box) return () => {};
+  document.getElementById("vautra-open-varial-wrap")?.remove();
+  const wrap = document.createElement("div");
+  wrap.id = "vautra-open-varial-wrap";
+  wrap.style.cssText =
+    "display:flex;flex-direction:column;gap:8px;margin-top:12px;";
+  const link = document.createElement("a");
+  link.href = deepLink;
+  link.textContent = "Open Varial";
+  link.style.cssText =
+    "display:flex;align-items:center;justify-content:center;padding:12px 16px;border-radius:14px;background:#ff7022;color:#fff;font-weight:600;text-decoration:none;cursor:pointer;";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  cancel.style.cssText =
+    "background:transparent;border:none;color:inherit;opacity:.65;padding:6px;cursor:pointer;font-size:13px;";
+  cancel.onclick = onCancel;
+  wrap.append(link, cancel);
+  box.append(wrap);
+  return () => wrap.remove();
+}
+
+async function initProvider() {
   const projectId = process.env.WALLETCONNECT_PROJECT_ID;
   if (!projectId) {
     console.error("[Vautra Wallet] Missing WALLETCONNECT_PROJECT_ID");
@@ -49,98 +83,61 @@ async function initClient() {
     projectId: projectId.slice(0, 6) + "…",
     chain,
     methods,
-    varialWalletId,
+    redirect: varialRedirectBase,
   });
   const provider = await UniversalProvider.init({
     projectId,
     logger: "error",
     metadata,
   });
-  const modal = createAppKit({
-    projectId,
-    networks: [mainnet],
-    universalProvider: provider,
-    manualWCControl: true,
-    featuredWalletIds: [varialWalletId],
-    metadata,
-  });
-  console.info("[Vautra Wallet] UniversalProvider and AppKit modal ready");
-  return { provider, modal };
+  console.info("[Vautra Wallet] UniversalProvider ready");
+  return provider;
 }
 
-export async function connectMobile(
-  onDisconnect,
-  { inAppBrowser = false, status = () => {} } = {},
-) {
-  console.info("[Vautra Wallet] Starting connectMobile", {
-    path: inAppBrowser ? "in-app browser (WalletConnect fallback)" : "WalletConnect",
-    inAppBrowser,
-  });
-  statePromise ??= initClient().catch((error) => {
+export async function connectMobile(onDisconnect, { status = () => {} } = {}) {
+  console.info("[Vautra Wallet] Starting direct Varial mobile connect");
+  providerPromise ??= initProvider().catch((error) => {
     console.error("[Vautra Wallet] Failed to initialize WalletConnect:", error);
-    statePromise = undefined;
+    providerPromise = undefined;
     throw error;
   });
-  const { provider, modal } = await statePromise;
+  const provider = await providerPromise;
 
-  // Discard an expired cached session before attempting a fresh pairing.
+  // Clear expired session so a fresh pairing URI is created.
   if (provider.session && provider.session.expiry <= Date.now() / 1000) {
     console.info("[Vautra Wallet] Clearing expired WalletConnect session");
     await provider.disconnect().catch(() => {});
   }
 
   let settled = false;
-  let modalOpened = false;
   let uriReceived = false;
-  let cancelTimer;
   let uriTimer;
-  let unsubscribeState;
+  let cleanupAction = () => {};
   let rejectCanceled;
 
   const canceled = new Promise((_, reject) => {
     rejectCanceled = reject;
   });
 
-  if (typeof modal.subscribeState === "function") {
-    unsubscribeState = modal.subscribeState((state) => {
-      if (state?.open) {
-        modalOpened = true;
-        clearTimeout(cancelTimer);
-        return;
-      }
-      const visible =
-        typeof document === "undefined" ||
-        document.visibilityState === "visible";
-      if (modalOpened && !settled && !provider.session && visible) {
-        clearTimeout(cancelTimer);
-        cancelTimer = setTimeout(() => {
-          if (!settled && !provider.session) {
-            console.info(
-              "[Vautra Wallet] WalletConnect modal closed before approval",
-            );
-            provider.abortPairingAttempt?.();
-            rejectCanceled(Error("Wallet connection canceled."));
-          }
-        }, 400);
-      }
-    });
-  }
-
   const onDisplayUri = (uri) => {
     uriReceived = true;
     clearTimeout(uriTimer);
-    console.info("[Vautra Wallet] WalletConnect display_uri received", {
-      inAppBrowser,
+    const deepLink = buildVarialDeepLink(uri);
+    console.info("[Vautra Wallet] display_uri received, opening Varial directly", {
+      redirect: varialRedirectBase,
       prefix: typeof uri === "string" ? uri.slice(0, 12) : typeof uri,
     });
-    status(
-      inAppBrowser
-        ? "In Varial's browser: copy the pairing link or scan the QR code to approve."
-        : "Select Varial or scan the QR code in the modal.",
-    );
-    // Open the AppKit modal with the URI — never call location.assign("freighterwallet://...")
-    // directly inside Varial's webview, as that hangs on "Opening Varial…".
-    modal.open({ uri });
+    status("Tap Open Varial if it didn't open automatically.");
+    cleanupAction = renderOpenVarialAction(deepLink, () => {
+      if (!settled) {
+        console.info("[Vautra Wallet] User canceled Varial connection");
+        provider.abortPairingAttempt?.();
+        rejectCanceled(Error("Connection canceled. Tap Varial to try again."));
+      }
+    });
+    // Directly invoke Varial's registered scheme via location.assign (never window.open
+    // with noopener/noreferrer, which iOS Safari blocks).
+    openVarialApp(deepLink);
   };
   provider.on("display_uri", onDisplayUri);
 
@@ -151,15 +148,10 @@ export async function connectMobile(
         stellar: { chains: [chain], methods, events: ["accountsChanged"] },
       },
     });
-    await modal.open().catch((err) => {
-      console.warn("[Vautra Wallet] Initial modal.open() warning:", err);
-    });
     if (!provider.session) {
       uriTimer = setTimeout(() => {
         if (!settled && !uriReceived && !provider.session) {
-          console.error(
-            "[Vautra Wallet] Timed out waiting for WalletConnect display_uri",
-          );
+          console.error("[Vautra Wallet] Timed out waiting for pairing URI");
           provider.abortPairingAttempt?.();
           rejectCanceled(
             Error(
@@ -182,15 +174,13 @@ export async function connectMobile(
     settled = true;
   } catch (error) {
     settled = true;
-    console.error("[Vautra Wallet] WalletConnect connect() failed:", error);
+    console.error("[Vautra Wallet] Mobile connect failed:", error);
     throw error;
   } finally {
     settled = true;
-    clearTimeout(cancelTimer);
     clearTimeout(uriTimer);
-    unsubscribeState?.();
+    cleanupAction();
     provider.off("display_uri", onDisplayUri);
-    await modal.close().catch(() => {});
   }
 
   if (!session) {
@@ -199,7 +189,7 @@ export async function connectMobile(
   }
 
   const { topic } = session;
-  console.info("[Vautra Wallet] WalletConnect session approved", {
+  console.info("[Vautra Wallet] Session approved", {
     topic,
     namespaces: Object.keys(session.namespaces ?? {}),
   });
@@ -233,7 +223,7 @@ export async function connectMobile(
     provider.client?.off?.("session_expire", changed);
   }
   async function disconnect() {
-    console.info("[Vautra Wallet] Disconnecting WalletConnect session");
+    console.info("[Vautra Wallet] Disconnecting session");
     clear();
     if (provider.session) await provider.disconnect();
   }
@@ -255,8 +245,11 @@ export async function connectMobile(
   for (const event of providerEvents) provider.on(event, changed);
   provider.client?.on?.("session_expire", changed);
   const request = (method, params) => {
-    console.info("[Vautra Wallet] Sending WalletConnect request:", method);
-    return provider.request({ method, params }, chain);
+    console.info("[Vautra Wallet] Sending request to Varial:", method);
+    const pending = provider.request({ method, params }, chain);
+    // Bring Varial to the foreground so the user immediately sees the signing prompt.
+    openVarialApp(varialRedirectBase);
+    return pending;
   };
   try {
     const address = currentAddress();

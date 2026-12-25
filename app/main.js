@@ -206,16 +206,13 @@ async function openWallet(status = () => {}) {
     }
 
     console.warn(
-      "[Vautra Wallet] Varial in-app browser does not expose a direct signing bridge; opening WalletConnect modal without deep-linking",
+      "[Vautra Wallet] Varial in-app browser (v" +
+        (window.stellar?.version ?? "unknown") +
+        ") has no injected signing bridge and blocks freighterwallet:// redirects inside its WebView.",
     );
-    status("Copy the pairing link or scan the QR code in the modal.");
-    const { connectMobile } = await import("/runtime/mobile-wallet.js");
-    return connectMobile(
-      () => {
-        session = null;
-        window.dispatchEvent(new Event("vautra-wallet-disconnected"));
-      },
-      { inAppBrowser: true, status },
+    showOpenInBrowserAction();
+    throw Error(
+      "Varial's in-app browser can't approve connections directly. Open this link in Safari or Chrome to connect with one tap.",
     );
   }
 
@@ -234,16 +231,41 @@ async function openWallet(status = () => {}) {
     return { address, checkWallet, signMessage, signTransaction };
   }
 
-  console.info("[Vautra Wallet] Chosen path: WalletConnect");
-  status("Opening WalletConnect…");
+  console.info("[Vautra Wallet] Chosen path: direct Varial mobile deep link");
+  status("Opening Varial…");
   const { connectMobile } = await import("/runtime/mobile-wallet.js");
   return connectMobile(
     () => {
       session = null;
       window.dispatchEvent(new Event("vautra-wallet-disconnected"));
     },
-    { inAppBrowser: false, status },
+    { status },
   );
+}
+function showOpenInBrowserAction() {
+  if (typeof document === "undefined") return;
+  const box = document.querySelector(".box");
+  if (!box) return;
+  document.getElementById("vautra-inapp-action")?.remove();
+  const wrap = document.createElement("div");
+  wrap.id = "vautra-inapp-action";
+  wrap.style.cssText =
+    "display:flex;flex-direction:column;gap:8px;margin-top:12px;";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.textContent = "Copy link for Safari / Chrome";
+  copy.style.cssText =
+    "padding:12px 16px;border-radius:14px;border:none;background:#ff7022;color:#fff;font-weight:600;cursor:pointer;";
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(location.origin + location.pathname);
+      copy.textContent = "Copied — paste in Safari or Chrome";
+    } catch {
+      copy.textContent = location.origin;
+    }
+  };
+  wrap.append(copy);
+  box.append(wrap);
 }
 async function connect(status = () => {}) {
   if (busy) throw Error("A request is in progress.");
