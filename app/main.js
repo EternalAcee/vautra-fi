@@ -123,15 +123,41 @@ async function sync(s) {
     registered: !!account,
   };
 }
-async function connect(status = () => {}) {
-  if (busy) throw Error("A request is in progress.");
-  session = null;
-  status("Opening Varial…");
+async function openWallet() {
+  if (
+    window.stellar?.platform === "mobile" &&
+    window.stellar.provider === "freighter"
+  ) {
+    const { connectMobile } = await import("/runtime/mobile-wallet.js");
+    return connectMobile(() => {
+      session = null;
+      window.dispatchEvent(new Event("vautra-wallet-disconnected"));
+    });
+  }
   if (!(await isConnected()).isConnected)
     throw Error("Open this site in a browser with Varial installed.");
   const { address, error } = await requestAccess();
   if (error || !address) throw Error("Connection declined in Varial.");
-  await checkWallet(address);
+  return { address, checkWallet, signMessage, signTransaction };
+}
+async function connect(status = () => {}) {
+  if (busy) throw Error("A request is in progress.");
+  busy = true;
+  let wallet;
+  try {
+    status("Opening Varial…");
+    wallet = await openWallet();
+    return await loadWallet(wallet, status);
+  } catch (error) {
+    await wallet?.disconnect?.().catch(() => {});
+    throw error;
+  } finally {
+    busy = false;
+  }
+}
+async function loadWallet(wallet, status) {
+  const { address } = wallet;
+  await wallet.checkWallet(address);
   const [network, wrapped] = await Promise.all([
     client.server.getNetwork(),
     client.simulate(ids.vault, "token", []),
@@ -145,7 +171,10 @@ async function connect(status = () => {}) {
   // This deterministic SEP-53 signature is secret. Never persist or submit it.
   status("Sign the message in Varial to access your confidential balance.");
   const msg = new TextDecoder().decode(skSigningMessage(ids.token, address));
-  const response = await signMessage(msg, { networkPassphrase, address });
+  const response = await wallet.signMessage(msg, {
+    networkPassphrase,
+    address,
+  });
   if (response.error || !response.signedMessage)
     throw Error("Varial message signature required to access the vault.");
   const signature = Buffer.from(response.signedMessage, "base64");
@@ -167,10 +196,10 @@ async function connect(status = () => {}) {
     store: new MemoryStore(),
     fromLedger: cursor,
   });
-  const next = { address, keys, engine };
+  const next = { address, keys, engine, wallet };
   status("Checking Stellar testnet…");
   const result = await sync(next);
-  await checkWallet(address);
+  await wallet.checkWallet(address);
   session = next;
   return result;
 }
@@ -188,7 +217,7 @@ async function transact(kind, amount, status = () => {}) {
   let hash;
   try {
     const { address, keys } = s;
-    await checkWallet(address);
+    await s.wallet.checkWallet(address);
     const before = await sync(s);
     if (before.need) throw Error(before.need);
     const deposit = kind === "Deposit";
@@ -207,9 +236,9 @@ async function transact(kind, amount, status = () => {}) {
       publicKey: address,
       async sign(tx) {
         if (session !== s) throw Error("Wallet disconnected.");
-        await checkWallet(address);
+        await s.wallet.checkWallet(address);
         status("Approve in Varial.");
-        const { signedTxXdr, error } = await signTransaction(tx, {
+        const { signedTxXdr, error } = await s.wallet.signTransaction(tx, {
           networkPassphrase,
           address,
         });
@@ -319,6 +348,7 @@ window.gate = Object.freeze({
   units,
   transact,
   disconnect() {
+    session?.wallet.disconnect?.().catch(() => {});
     session = null;
   },
 });

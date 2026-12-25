@@ -48,6 +48,12 @@ window.connect = async function (status) {
   go("Home");
 };
 
+window.addEventListener("vautra-wallet-disconnected", () => {
+  if (!window.pos) return;
+  window.pos = null;
+  go("wallet");
+});
+
 window.accountBox = function (confirm = false) {
   document.querySelector("#accountBox")?.remove();
   const d = document.createElement("dialog");
