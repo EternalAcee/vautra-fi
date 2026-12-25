@@ -8,10 +8,16 @@ test("Varial pairing, signature formats and session invalidation", async (t) => 
   const chain = "stellar:testnet";
   const address = "G".padEnd(56, "A");
   const uri = "wc:test@2?relay-protocol=irn&symKey=test";
+  const expectedMethods = [
+    "stellar_signXDR",
+    "stellar_signAndSubmitXDR",
+    "stellar_signMessage",
+    "stellar_signAuthEntry",
+  ];
   const provider = new EventEmitter();
   const namespace = {
     accounts: [chain + ":" + address],
-    methods: ["stellar_signMessage", "stellar_signXDR"],
+    methods: expectedMethods,
   };
   const session = {
     topic: "approved",
@@ -21,7 +27,8 @@ test("Varial pairing, signature formats and session invalidation", async (t) => 
   provider.client = new EventEmitter();
   provider.connect = async ({ namespaces }) => {
     assert.deepEqual(namespaces.stellar.chains, [chain]);
-    assert.deepEqual(namespaces.stellar.methods, namespace.methods);
+    assert.deepEqual(namespaces.stellar.methods, expectedMethods);
+    assert.deepEqual(namespaces.stellar.events, ["accountsChanged"]);
     provider.emit("display_uri", uri);
     provider.session = session;
     return session;
@@ -42,18 +49,31 @@ test("Varial pairing, signature formats and session invalidation", async (t) => 
   t.mock.method(UniversalProvider, "init", async () => provider);
   const oldId = process.env.WALLETCONNECT_PROJECT_ID;
   process.env.WALLETCONNECT_PROJECT_ID = "local-test";
+  let deepLinkCalled = false;
   globalThis.location = {
     origin: "https://example.test",
+    assign: () => {
+      deepLinkCalled = true;
+    },
   };
   t.after(() => {
     delete globalThis.location;
     if (oldId === undefined) delete process.env.WALLETCONNECT_PROJECT_ID;
     else process.env.WALLETCONNECT_PROJECT_ID = oldId;
   });
+
+  // Normal mobile browser path
   let disconnected = false;
-  const wallet = await connectMobile(() => {
-    disconnected = true;
-  });
+  const statuses = [];
+  const wallet = await connectMobile(
+    () => {
+      disconnected = true;
+    },
+    { inAppBrowser: false, status: (msg) => statuses.push(msg) },
+  );
+  assert.equal(deepLinkCalled, false);
+  assert.equal(wallet.address, address);
+  assert.ok(statuses.some((m) => m.includes("Select Varial")));
   await wallet.checkWallet(address);
   await assert.rejects(wallet.checkWallet("other"), /account changed/);
   assert.deepEqual(await wallet.signMessage("recovery"), {
@@ -65,4 +85,14 @@ test("Varial pairing, signature formats and session invalidation", async (t) => 
   provider.emit("session_delete", { topic: "approved" });
   assert.equal(disconnected, true);
   await assert.rejects(wallet.checkWallet(address), /Reconnect/);
+
+  // In-app browser fallback path: must never deep-link back into Varial
+  const inAppStatuses = [];
+  const inAppWallet = await connectMobile(() => {}, {
+    inAppBrowser: true,
+    status: (msg) => inAppStatuses.push(msg),
+  });
+  assert.equal(deepLinkCalled, false);
+  assert.equal(inAppWallet.address, address);
+  assert.ok(inAppStatuses.some((m) => m.includes("In Varial's browser")));
 });

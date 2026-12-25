@@ -123,32 +123,137 @@ async function sync(s) {
     registered: !!account,
   };
 }
-async function openWallet() {
-  if (
+function isVarialInAppBrowser() {
+  return (
+    typeof window !== "undefined" &&
     window.stellar?.platform === "mobile" &&
-    window.stellar.provider === "freighter"
+    window.stellar?.provider === "freighter"
+  );
+}
+function getInjectedStellarProvider() {
+  const s = typeof window !== "undefined" ? window.stellar : undefined;
+  if (
+    s &&
+    typeof s.requestAccess === "function" &&
+    typeof s.getAddress === "function" &&
+    typeof s.getNetwork === "function" &&
+    typeof s.signMessage === "function" &&
+    typeof s.signTransaction === "function"
   ) {
+    return s;
+  }
+  return null;
+}
+async function openWallet(status = () => {}) {
+  const inAppBrowser = isVarialInAppBrowser();
+  console.info("[Vautra Wallet] Detecting wallet environment", {
+    inAppBrowser,
+    hasWindowStellar: typeof window !== "undefined" && !!window.stellar,
+    platform: typeof window !== "undefined" ? window.stellar?.platform : undefined,
+    provider: typeof window !== "undefined" ? window.stellar?.provider : undefined,
+    version: typeof window !== "undefined" ? window.stellar?.version : undefined,
+  });
+
+  if (inAppBrowser) {
+    console.info("[Vautra Wallet] Chosen path: in-app browser");
+    const injected = getInjectedStellarProvider();
+    if (injected) {
+      console.info(
+        "[Vautra Wallet] Using direct injected window.stellar provider",
+      );
+      status("Approve the connection in Varial.");
+      const { address, error } = await injected.requestAccess();
+      if (error || !address) {
+        console.error(
+          "[Vautra Wallet] In-app injected requestAccess failed:",
+          error,
+        );
+        throw Error("Connection declined in Varial.");
+      }
+      return {
+        address,
+        checkWallet: async (expected) => {
+          const net = await injected.getNetwork();
+          if (net.error || net.networkPassphrase !== networkPassphrase)
+            throw Error("Switch Varial to Stellar Testnet and reconnect.");
+          const a = await injected.getAddress();
+          if (a.error || a.address !== expected)
+            throw Error("Varial account changed. Reconnect your wallet.");
+        },
+        signMessage: (message) => injected.signMessage(message),
+        signTransaction: (xdr, opts) => injected.signTransaction(xdr, opts),
+      };
+    }
+
+    const webviewBridge = await isConnected().catch((err) => {
+      console.warn(
+        "[Vautra Wallet] isConnected() check failed inside webview:",
+        err,
+      );
+      return { isConnected: false };
+    });
+    if (webviewBridge?.isConnected) {
+      console.info(
+        "[Vautra Wallet] Using direct @stellar/freighter-api bridge in webview",
+      );
+      status("Approve the connection in Varial.");
+      const { address, error } = await requestAccess();
+      if (error || !address) {
+        console.error("[Vautra Wallet] Webview requestAccess failed:", error);
+        throw Error("Connection declined in Varial.");
+      }
+      return { address, checkWallet, signMessage, signTransaction };
+    }
+
+    console.warn(
+      "[Vautra Wallet] Varial in-app browser does not expose a direct signing bridge; opening WalletConnect modal without deep-linking",
+    );
+    status("Copy the pairing link or scan the QR code in the modal.");
     const { connectMobile } = await import("/runtime/mobile-wallet.js");
-    return connectMobile(() => {
+    return connectMobile(
+      () => {
+        session = null;
+        window.dispatchEvent(new Event("vautra-wallet-disconnected"));
+      },
+      { inAppBrowser: true, status },
+    );
+  }
+
+  const ext = await isConnected().catch((err) => {
+    console.warn("[Vautra Wallet] Extension detection failed:", err);
+    return { isConnected: false };
+  });
+  if (ext?.isConnected) {
+    console.info("[Vautra Wallet] Chosen path: extension");
+    status("Approve the connection in Varial.");
+    const { address, error } = await requestAccess();
+    if (error || !address) {
+      console.error("[Vautra Wallet] Extension requestAccess failed:", error);
+      throw Error("Connection declined in Varial.");
+    }
+    return { address, checkWallet, signMessage, signTransaction };
+  }
+
+  console.info("[Vautra Wallet] Chosen path: WalletConnect");
+  status("Opening WalletConnect…");
+  const { connectMobile } = await import("/runtime/mobile-wallet.js");
+  return connectMobile(
+    () => {
       session = null;
       window.dispatchEvent(new Event("vautra-wallet-disconnected"));
-    });
-  }
-  if (!(await isConnected()).isConnected)
-    throw Error("Open this site in a browser with Varial installed.");
-  const { address, error } = await requestAccess();
-  if (error || !address) throw Error("Connection declined in Varial.");
-  return { address, checkWallet, signMessage, signTransaction };
+    },
+    { inAppBrowser: false, status },
+  );
 }
 async function connect(status = () => {}) {
   if (busy) throw Error("A request is in progress.");
   busy = true;
   let wallet;
   try {
-    status("Opening Varial…");
-    wallet = await openWallet();
+    wallet = await openWallet(status);
     return await loadWallet(wallet, status);
   } catch (error) {
+    console.error("[Vautra Wallet] Connection failed:", error);
     await wallet?.disconnect?.().catch(() => {});
     throw error;
   } finally {
