@@ -114,5 +114,6 @@ updateLoan();
 
 for (const button of document.querySelectorAll("[data-launch]"))
   button.addEventListener("click", () => {
-    location.assign("preview/index.html" + location.hash);
+    location.assign("/app/");
   });
+

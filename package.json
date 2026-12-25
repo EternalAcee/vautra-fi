@@ -14,7 +14,8 @@
     "testnet:setup": "node testnet/setup.mjs",
     "testnet:check": "node testnet/check.mjs",
     "test:ui": "node scripts/flow.mjs",
-    "test:design": "node scripts/compare.mjs"
+    "test:design": "node scripts/compare.mjs",
+    "build": "npm run prepare && node scripts/build.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^14.2.0",
@@ -22,9 +23,12 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "typescript": "^5.7.0",
-    "prettier": "^3.5.0",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2",
     "playwright-core": "^1.54.0",
-    "pngjs": "^7.0.0"
-  }
+    "pngjs": "^7.0.0",
+    "prettier": "^3.5.0",
+    "typescript": "^5.7.0"
+  },
+  "license": "MIT"
 }

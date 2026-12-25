@@ -69,6 +69,9 @@ try {
     );
     console.log(width, "landing checks passed");
     await page.locator(width === 390 ? ".end button" : ".ghost").click();
+    await page.waitForURL("**/app/");
+    await page.locator("#enter:enabled").waitFor();
+    await page.goto(base + "preview/index.html");
     const app = page.frameLocator("iframe");
     for (let i = 0; i < 4; i++) {
       await app.locator(".intro .cta").click();
