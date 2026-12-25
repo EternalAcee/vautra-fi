@@ -1,0 +1,30 @@
+{
+  "name": "vautra-fi",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "start": "node scripts/serve.mjs",
+    "prepare": "tsc -p node_modules/stellar-confidential-token-sdk/tsconfig.json",
+    "contracts:build": "node scripts/contracts.mjs",
+    "check": "node --check web/landing.js && node --check web/ripple.js && node --check web/preview/preview.js",
+    "testnet:setup": "node testnet/setup.mjs",
+    "testnet:check": "node testnet/check.mjs",
+    "test:ui": "node scripts/flow.mjs",
+    "test:design": "node scripts/compare.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^14.2.0",
+    "stellar-confidential-token-sdk": "https://codeload.github.com/brozorec/stellar-confidential-token-sdk/tar.gz/aad17069714713bcb36fa376d0f2a87743e8e2a7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "prettier": "^3.5.0",
+    "playwright-core": "^1.54.0",
+    "pngjs": "^7.0.0"
+  }
+}

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en" data-type="software"
+  ><head
+    ><meta charset="utf-8" /><meta
+      name="viewport"
+      content="width=device-width,initial-scale=1" /><meta
+      name="page-type"
+      content="software" /><meta name="site-kind" content="software" /><meta
+      name="theme-color"
+      content="#100e0d" /><title>Vautra Fi</title
+    ><meta
+      name="description"
+      content="Borrow up to 50% of your deposited USDC on Stellar. Explore Vautra’s confidential vault and repayment flow." /><link
+      rel="stylesheet"
+      href="landing.css" /><script defer src="landing.js"></script
+    ><script defer src="ripple.js"></script></head
+  ><body
+    ><div id="landing"
+      ><div class="photo"
+        ><div class="sky"><img src="assets/stellar-ridge.png" alt="" /></div
+        ><img alt="" src="assets/stellar-ridge.png"
+      /></div>
+      <header
+        ><a class="brand" href="#">Vautra</a
+        ><nav
+          ><a href="#privacy">Privacy</a><a href="#how">How it works</a
+          ><a href="#faq">FAQ</a></nav
+        ><a class="explore" href="#privacy">Explore Vautra</a></header
+      >
+      <main
+        ><h1><span>Your assets.</span><br /><i>New liquidity.</i></h1
+        ><p
+          >Borrow privately on Stellar. Vautra keeps balances and transfer
+          amounts within the vault confidential.</p
+        ><div class="actions"
+          ><a class="btn" href="#privacy">Explore Vautra</a
+          ><button data-launch class="ghost">Launch app</button></div
+        >
+        <div class="sample"
+          ><div><small>USDC deposit</small>1,000 USDC</div
+          ><div><small>Borrow up to</small>500 USDC · 50%</div></div
+        ></main
+      >
+      <section class="row" id="privacy"
+        ><div
+          ><h2>What stays <i>hidden?</i></h2
+          ><p
+            >Your collateral balance and transfer amounts stay private inside
+            the vault. USDC deposit and withdrawal amounts remain public.</p
+          ></div
+        >
+        <div class="visual"
+          ><iframe
+            title="Compare your view and the public view"
+            src="privacy.html"
+          ></iframe></div
+      ></section>
+
+      <section id="how"
+        ><h2 class="quiet">Inside the vault</h2
+        ><div class="cols">
+          <article
+            ><h3><span>1.</span> Put up collateral</h3
+            ><p
+              >Deposit USDC. Confidential Tokens keep your vault balance
+              private.</p
+            ></article
+          >
+          <article
+            ><h3><span>2.</span> Borrow up to 50%</h3
+            ><p
+              >You can borrow up to 50% of your deposited value from the funded
+              pool.</p
+            ></article
+          >
+          <article
+            ><h3><span>3.</span> Get your assets back</h3
+            ><p
+              >Repay the full loan with zero interest and zero fees. Then
+              withdraw your collateral.</p
+            ></article
+          ></div
+        ></section
+      >
+      <section id="cases"
+        ><h2 class="quiet">Use cases</h2
+        ><div class="row"
+          ><div
+            ><h3>Cover a short-term expense</h3
+            ><p
+              >Borrow up to 50% of your deposited balance. Repay exactly what
+              you borrow, with no interest or fees.</p
+            ></div
+          >
+          <form
+            ><p class="base">Deposit · 1,000 USDC</p
+            ><label for="loan"
+              >Borrow <output for="loan" id="amount">300 USDC</output></label
+            >
+            <input
+              type="range"
+              min="0"
+              max="500"
+              step="1"
+              value="300"
+              id="loan"
+            />
+            <div class="limits"><span>0 USDC</span><span>500 USDC</span></div>
+            <div class="result"
+              >Full repayment
+              <output for="loan" id="repay">300 USDC</output></div
+            ></form
+          ></div
+        >
+        <div class="row"
+          ><div
+            ><h3>Borrow <i>privately.</i></h3
+            ><p
+              >Review your loan and repayment before you borrow. Your balance
+              inside the vault stays private.</p
+            ></div
+          >
+          <div class="device"
+            ><div class="phone"
+              ><div class="brand">Vautra</div><label>Balance</label
+              ><strong>1,000 USDC</strong
+              ><div class="line"
+                >Loan amount <span data-loan>300 USDC</span></div
+              ><div class="line"
+                >Repayment amount <span data-loan>300 USDC</span></div
+              ><div class="line">Interest and fees <span>0 USDC</span></div
+              ><div class="mock">Review loan</div></div
+            ></div
+          ></div
+        >
+      </section>
+
+      <section id="faq"
+        ><h2 class="quiet">FAQ</h2
+        ><div>
+          <details open
+            ><summary>What does borrowing cost?</summary
+            ><p
+              >There are no interest charges or fees. If you borrow 300 USDC,
+              you repay 300 USDC.</p
+            ></details
+          >
+          <details
+            ><summary>When can I withdraw?</summary
+            ><p
+              >Repay the full loan first. You can then withdraw your
+              collateral.</p
+            ></details
+          >
+          <details
+            ><summary>What can I deposit?</summary
+            ><p
+              >Vautra currently supports USDC. Lending against tokenized
+              real-world assets is the longer-term goal.</p
+            ></details
+          ></div
+        ><details class="more"
+          ><summary>More questions about Vautra?</summary
+          ><p
+            >Your smart account controls authorized actions. Confidential Tokens
+            keep the internal collateral balance private.</p
+          ><a href="#privacy"
+            >Compare your view with the public view</a
+          ></details
+        ></section
+      >
+      <div class="end"
+        ><h2>Explore <i>Vautra Fi.</i></h2
+        ><button data-launch>Launch app</button></div
+      >
+      <footer
+        ><a class="brand" href="#">Vautra Fi</a
+        ><nav
+          ><a href="#privacy">Privacy</a><a href="#how">How it works</a
+          ><a href="#faq">FAQ</a></nav
+        ></footer
+      ></div
+    ><canvas id="waves" aria-hidden="true"></canvas
+    ><svg aria-hidden="true" style="position: absolute" width="0" height="0">
+      <defs>
+        <filter
+          id="water"
+          x="0%"
+          y="0%"
+          width="100%"
+          height="100%"
+          primitiveUnits="userSpaceOnUse"
+          color-interpolation-filters="sRGB"
+        ></filter>
+      </defs></svg></body
+></html>

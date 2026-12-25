@@ -1,0 +1,125 @@
+<!doctype html><meta charset="utf-8" /><meta
+  name="viewport"
+  content="width=device-width,initial-scale=1"
+/><title>Vautra · Privacy</title>
+<style>
+  body {
+    margin: 0;
+    background: #0e0c0b;
+    color: #fff3e6;
+    font:
+      16px "Segoe UI",
+      Arial;
+  }
+  main {
+    max-width: 510px;
+    margin: 28px auto;
+    padding: 0 22px;
+  }
+  nav {
+    display: flex;
+    padding: 4px;
+    background: #231e1a;
+    border-radius: 60px;
+    border: 1px solid #3e3028;
+  }
+  button {
+    flex: 1;
+    color: #e5d3c4;
+    background: none;
+    border: none;
+    font: 500 14px "Segoe UI";
+    border-radius: 40px;
+    height: 40px;
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] {
+    background: linear-gradient(110deg, #f58a32, #ef6019);
+    color: #230e07;
+  }
+  h2 {
+    font-size: 24px;
+    font-weight: 500;
+    letter-spacing: -1px;
+    margin: 26px 0 6px;
+  }
+  p {
+    font-size: 14px;
+    color: #bcaea3;
+    margin: 0 0 20px;
+  }
+  div {
+    display: flex;
+    justify-content: space-between;
+    border-top: 1px solid #2b2521;
+    padding: 15px 0;
+    color: #c6bcb4;
+    font-size: 14px;
+  }
+  span {
+    color: #fff3e6;
+  }
+  small {
+    color: #f27a22;
+    display: block;
+    margin-top: 12px;
+    font-size: 12px;
+  }
+</style>
+<main
+  ><nav
+    ><button onclick="show(0)">What’s hidden</button
+    ><button onclick="show(1)">What’s public</button></nav
+  ><section aria-live="polite"></section
+></main>
+<script>
+  let current = -1;
+  function show(n) {
+    if (n === current) return;
+    const animate =
+      current !== -1 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    current = n;
+    document
+      .querySelectorAll("button")
+      .forEach((b, i) => b.setAttribute("aria-pressed", i === n));
+    const rows = n
+      ? ["USDC deposit", "USDC withdrawal"]
+      : ["Collateral balance", "Internal transfer amount"];
+    const panel = document.querySelector("section");
+    panel.innerHTML =
+      "<h2>" +
+      (n ? "Visible on Stellar" : "Hidden from the public") +
+      "</h2><p>" +
+      (n
+        ? "Anyone can see these amounts."
+        : "These amounts stay private inside the vault.") +
+      "</p>" +
+      rows
+        .map(
+          (k) =>
+            "<div>" +
+            k +
+            "<span>" +
+            (n ? "1,000 USDC" : "Hidden") +
+            "</span></div>",
+        )
+        .join("") +
+      "<small>Example vault cycle · Stellar</small>";
+    if (animate)
+      panel.querySelectorAll("span").forEach((el) => {
+        const end = el.textContent;
+        for (let i = 0; i < 8; i++)
+          setTimeout(
+            () =>
+              (el.textContent =
+                i === 7
+                  ? end
+                  : Array.from({ length: 6 }, () =>
+                      Math.random() > 0.5 ? "•" : "×",
+                    ).join("")),
+            i * 42,
+          );
+      });
+  }
+  show(0);
+</script>
