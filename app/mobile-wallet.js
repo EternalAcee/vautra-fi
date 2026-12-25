@@ -56,12 +56,19 @@ function renderOpenVarialAction(deepLink, onCancel) {
   link.textContent = "Open Varial";
   link.style.cssText =
     "display:flex;align-items:center;justify-content:center;padding:12px 16px;border-radius:14px;background:#ff7022;color:#fff;font-weight:600;text-decoration:none;cursor:pointer;";
+  // Prevent home2.js's global document.body.onclick handler from calling e.preventDefault().
+  link.addEventListener("click", (e) => {
+    e.stopPropagation();
+  });
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.textContent = "Cancel";
   cancel.style.cssText =
     "background:transparent;border:none;color:inherit;opacity:.65;padding:6px;cursor:pointer;font-size:13px;";
-  cancel.onclick = onCancel;
+  cancel.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onCancel();
+  });
   wrap.append(link, cancel);
   box.append(wrap);
   return () => wrap.remove();
