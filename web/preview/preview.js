@@ -39,6 +39,7 @@ window.connect = async function (status) {
     address: account.address,
     need: account.need,
     wallet: account.public,
+    xlm: account.xlm ?? 0n,
     coll: account.private,
     deposited: account.deposited,
     debt: account.debt,
@@ -46,6 +47,7 @@ window.connect = async function (status) {
     logs: [],
   };
   go("Home");
+  window.fundsBox();
 };
 
 window.addEventListener("vautra-wallet-disconnected", () => {
@@ -54,29 +56,124 @@ window.addEventListener("vautra-wallet-disconnected", () => {
   go("wallet");
 });
 
-window.accountBox = function (confirm = false) {
+function formatXlm(n = 0n) {
+  const whole = n / 10000000n;
+  return whole.toLocaleString("en-US");
+}
+
+function formatUsd(n = 0n) {
+  if (n === 0n) return "$0.00";
+  return "$" + gate.format(n);
+}
+
+window.fundsBox = function () {
+  if (!window.pos) return;
+  document.querySelector("#fundsBox")?.remove();
   document.querySelector("#accountBox")?.remove();
   const d = document.createElement("dialog");
-  d.id = "accountBox";
+  d.id = "fundsBox";
   document.body.append(d);
+
+  const explorerUrl =
+    "https://stellar.expert/explorer/testnet/account/" +
+    encodeURIComponent(pos.address);
+
   d.innerHTML =
-    '<button class="close" aria-label="Close">×</button>' +
-    (confirm
-      ? '<h3>Do you want to disconnect?</h3><p></p><button class="go">Disconnect</button><button class="cancel">Cancel</button>'
-      : '<h3>Wallet options</h3><p></p><button data-provider="xBull" disabled>xBull　✓</button><button class="exit">Disconnect</button>');
-  d.querySelector("p").textContent =
-    (confirm ? "xBull · " : "") + shortAddress();
-  d.querySelector(".close").onclick = () => d.close();
-  if (confirm) {
-    d.querySelector(".cancel").onclick = () => accountBox();
-    d.querySelector(".go").onclick = () => {
-      gate.disconnect();
-      pos = null;
+    '<div class="funds-head">' +
+    "<h3>Your Funds</h3>" +
+    '<button type="button" class="close" aria-label="Close">×</button>' +
+    "</div>" +
+    '<a class="funds-addr" target="_blank" rel="noopener noreferrer" href="' +
+    explorerUrl +
+    '"></a>' +
+    '<div class="funds-rows">' +
+    '<div class="funds-row"><span>Available on Vautra</span><strong id="fb-vautra"></strong></div>' +
+    '<div class="funds-row"><span>Test tokens in wallet</span><strong id="fb-usdc"></strong></div>' +
+    '<div class="funds-row"><span>Test XLM for fees</span><strong id="fb-xlm"></strong></div>' +
+    "</div>" +
+    '<div class="funds-status" id="fb-status" hidden></div>' +
+    '<button type="button" class="funds-cta" id="fb-fund">Get Testnet XLM &amp; USDC</button>' +
+    '<div class="funds-sub">Keeps ~60% test XLM for fees &amp; swaps ~40% into Testnet USDC</div>' +
+    '<button type="button" class="funds-exit" id="fb-disconnect">Disconnect</button>';
+
+  d.querySelector(".funds-addr").textContent = pos.address;
+
+  const paintBalances = () => {
+    d.querySelector("#fb-vautra").textContent = formatUsd(pos.coll ?? 0n);
+    d.querySelector("#fb-usdc").textContent = formatUsd(pos.wallet ?? 0n);
+    d.querySelector("#fb-xlm").textContent = formatXlm(pos.xlm ?? 0n);
+  };
+  paintBalances();
+
+  const statusEl = d.querySelector("#fb-status");
+  const fundBtn = d.querySelector("#fb-fund");
+  const disconnectBtn = d.querySelector("#fb-disconnect");
+  const closeBtn = d.querySelector(".close");
+
+  closeBtn.onclick = () => {
+    d.close();
+    d.remove();
+  };
+  d.onclick = (e) => {
+    if (e.target === d) {
       d.close();
-      go("Home-guest");
-    };
-  } else d.querySelector(".exit").onclick = () => accountBox(true);
+      d.remove();
+    }
+  };
+
+  fundBtn.onclick = async () => {
+    if (fundBtn.disabled) return;
+    fundBtn.disabled = true;
+    statusEl.hidden = false;
+    statusEl.className = "funds-status";
+    statusEl.textContent = "Preparing Testnet funding…";
+    try {
+      const updated = await gate.fundTestnet((msg) => {
+        statusEl.textContent = msg;
+      });
+      pos.wallet = updated.public;
+      pos.xlm = updated.xlm ?? pos.xlm;
+      pos.coll = updated.private;
+      pos.deposited = updated.deposited;
+      pos.debt = updated.debt;
+      pos.need = updated.need;
+      pos.registered = updated.registered;
+      paintBalances();
+      statusEl.className = "funds-status ok";
+      statusEl.textContent = "Testnet XLM & USDC funded.";
+      // Refresh the Home page behind the popup without closing the popup
+      const currentDialog = d;
+      if (document.body.contains(currentDialog)) {
+        const balanceEl = document.querySelector(".summary h1");
+        if (balanceEl)
+          balanceEl.textContent =
+            "$" + gate.format(pos.wallet + pos.coll - pos.debt);
+        const assetSmall = document.querySelector(".asset .price small");
+        if (assetSmall) assetSmall.textContent = gate.format(pos.wallet) + " USDC";
+      }
+    } catch (err) {
+      statusEl.className = "funds-status err";
+      statusEl.textContent = err?.message || "Funding failed. Try again.";
+    } finally {
+      fundBtn.disabled = false;
+    }
+  };
+
+  disconnectBtn.onclick = () => {
+    try {
+      gate.disconnect();
+    } catch {}
+    pos = null;
+    d.close();
+    d.remove();
+    go("Home-guest");
+  };
+
   d.showModal();
+};
+
+window.accountBox = function () {
+  window.fundsBox();
 };
 if (location.hash === "#returning") {
   const seen = localStorage.getItem("flowSeen");

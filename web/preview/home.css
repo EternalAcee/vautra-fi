@@ -158,8 +158,134 @@ body .nav .on {
   color: #ff913f !important;
 }
 body #sheet::backdrop,
-body #accountBox::backdrop {
+body #accountBox::backdrop,
+body #fundsBox::backdrop {
   background: #000b;
+  backdrop-filter: blur(4px);
+}
+#fundsBox {
+  width: min(92vw, 468px);
+  margin: auto;
+  padding: 28px 26px;
+  border: none !important;
+  border-radius: 22px;
+  background: #131211 !important;
+  color: #fff !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+  text-align: left;
+}
+#fundsBox .funds-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+#fundsBox h3 {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  margin: 0;
+  color: #fff;
+}
+#fundsBox .close {
+  background: none;
+  border: none;
+  outline: none;
+  color: #9e938a;
+  font-size: 22px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+#fundsBox .close:focus-visible {
+  color: #fff;
+}
+#fundsBox .funds-addr {
+  display: block;
+  color: #ff8433;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  word-break: break-all;
+  margin-bottom: 22px;
+  text-decoration: none;
+}
+#fundsBox .funds-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+#fundsBox .funds-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14.5px;
+}
+#fundsBox .funds-row span {
+  color: #b5aba2;
+}
+#fundsBox .funds-row strong {
+  color: #fff;
+  font-size: 15.5px;
+  font-weight: 600;
+}
+#fundsBox .funds-status {
+  font-size: 12.5px;
+  line-height: 1.4;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #1f1c19;
+  color: #e6dcd2;
+  margin-bottom: 14px;
+}
+#fundsBox .funds-status.ok {
+  color: #8ee0a7;
+}
+#fundsBox .funds-status.err {
+  color: #ff9c7a;
+}
+#fundsBox .funds-cta {
+  display: block;
+  width: 100%;
+  padding: 14px 18px;
+  border: none;
+  border-radius: 32px;
+  background: #ff8433;
+  color: #190d06;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+#fundsBox .funds-cta:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+#fundsBox .funds-sub {
+  text-align: center;
+  font-size: 12px;
+  color: #8f847b;
+  margin-bottom: 14px;
+}
+#fundsBox .funds-exit {
+  display: block;
+  width: 100%;
+  padding: 13px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 32px;
+  background: transparent;
+  color: #ff924e;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-align: center;
+  cursor: pointer;
 }
 body #accountBox,
 .box {

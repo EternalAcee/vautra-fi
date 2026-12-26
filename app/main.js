@@ -4,6 +4,7 @@ import {
   Asset,
   Networks,
   Keypair,
+  Operation,
   TransactionBuilder,
   xdr,
   nativeToScVal,
@@ -98,6 +99,9 @@ function createXBullWallet(address) {
     disconnect() {},
   };
 }
+function exactUnits(n) {
+  return `${n / scale}.${String(n % scale).padStart(7, "0")}`;
+}
 async function publicBalance(address) {
   let account;
   try {
@@ -106,19 +110,25 @@ async function publicBalance(address) {
     if (e.response?.status === 404 || e.response?.statusCode === 404)
       return {
         value: 0n,
+        xlm: 0n,
+        hasTrustline: false,
         need: "Fund this address with test XLM, add test USDC in xBull and reconnect.",
       };
     throw Error("Cannot reach Stellar testnet.");
   }
+  const native = account.balances.find((b) => b.asset_type === "native");
+  const xlm = native ? units(native.balance) : 0n;
   const line = account.balances.find(
     (b) => b.asset_code === usdc.code && b.asset_issuer === usdc.issuer,
   );
   if (!line?.is_authorized)
     return {
       value: 0n,
+      xlm,
+      hasTrustline: false,
       need: "Add testnet USDC in xBull and reconnect before depositing.",
     };
-  return { value: units(line.balance), need: null };
+  return { value: units(line.balance), xlm, hasTrustline: true, need: null };
 }
 async function sync(s) {
   const [balance, account, raw] = await Promise.all([
@@ -141,6 +151,8 @@ async function sync(s) {
   return {
     address: s.address,
     public: balance.value,
+    xlm: balance.xlm,
+    hasTrustline: balance.hasTrustline,
     deposited,
     debt,
     need: balance.need,
@@ -362,13 +374,147 @@ async function transact(kind, amount, status = () => {}) {
     busy = false;
   }
 }
+async function fundTestnet(status = () => {}) {
+  const s = session;
+  if (!s || busy)
+    throw Error("Reconnect xBull or wait for the active transaction.");
+  busy = true;
+  try {
+    const { address } = s;
+    await s.wallet.checkWallet(address);
+    let account;
+    try {
+      account = await horizon.loadAccount(address);
+    } catch (e) {
+      if (e.response?.status !== 404 && e.response?.statusCode !== 404)
+        throw Error("Cannot reach Stellar testnet.");
+      status("Funding test XLM via Friendbot…");
+      const r = await fetch(
+        "https://friendbot.stellar.org/?addr=" + encodeURIComponent(address),
+      );
+      if (!r.ok) throw Error("Friendbot failed. Try again in a moment.");
+      account = await horizon.loadAccount(address);
+    }
+    const native = account.balances.find((b) => b.asset_type === "native");
+    const xlm = native ? units(native.balance) : 0n;
+    if (xlm < 5n * scale) {
+      status("Funding test XLM via Friendbot…");
+      const r = await fetch(
+        "https://friendbot.stellar.org/?addr=" + encodeURIComponent(address),
+      );
+      if (!r.ok) throw Error("Friendbot failed. Try again in a moment.");
+      account = await horizon.loadAccount(address);
+    }
+    const refreshedNative = account.balances.find(
+      (b) => b.asset_type === "native",
+    );
+    const currentXlm = refreshedNative ? units(refreshedNative.balance) : 0n;
+    const hasUsdcLine = account.balances.some(
+      (b) =>
+        b.asset_code === usdc.code &&
+        b.asset_issuer === usdc.issuer &&
+        b.is_authorized,
+    );
+
+    status("Finding Testnet DEX swap route…");
+    let swapOp = null;
+    for (const pct of [40n, 25n, 10n, 5n]) {
+      const sendAmount = (currentXlm * pct) / 100n;
+      if (sendAmount <= 0n) continue;
+      const paths = await horizon
+        .strictSendPaths(Asset.native(), exactUnits(sendAmount), [usdc])
+        .call()
+        .catch(() => ({ records: [] }));
+      const best = paths.records
+        .filter((rec) => Number(rec.destination_amount) > 0)
+        .sort(
+          (a, b) =>
+            Number(b.destination_amount) - Number(a.destination_amount),
+        )[0];
+      if (best) {
+        const destUnits = units(best.destination_amount);
+        const destMin = (destUnits * 90n) / 100n;
+        swapOp = Operation.pathPaymentStrictSend({
+          sendAsset: Asset.native(),
+          sendAmount: exactUnits(sendAmount),
+          destination: address,
+          destAsset: usdc,
+          destMin: exactUnits(destMin > 0n ? destMin : 1n),
+          path: best.path.map((p) =>
+            p.asset_type === "native"
+              ? Asset.native()
+              : new Asset(p.asset_code, p.asset_issuer),
+          ),
+        });
+        break;
+      }
+    }
+    if (!swapOp) {
+      const paths = await horizon
+        .strictReceivePaths([Asset.native()], usdc, "10.0000000")
+        .call()
+        .catch(() => ({ records: [] }));
+      const best = paths.records[0];
+      if (!best)
+        throw Error(
+          "Test XLM is funded, but no Testnet DEX path to USDC was available right now.",
+        );
+      swapOp = Operation.pathPaymentStrictReceive({
+        sendAsset: Asset.native(),
+        sendMax: exactUnits((units(best.source_amount) * 115n) / 100n),
+        destination: address,
+        destAsset: usdc,
+        destAmount: "10.0000000",
+        path: best.path.map((p) =>
+          p.asset_type === "native"
+            ? Asset.native()
+            : new Asset(p.asset_code, p.asset_issuer),
+        ),
+      });
+    }
+
+    const txBuilder = new TransactionBuilder(account, {
+      fee: "1000",
+      networkPassphrase,
+    });
+    if (!hasUsdcLine) txBuilder.addOperation(Operation.changeTrust({ asset: usdc }));
+    txBuilder.addOperation(swapOp);
+    const unsignedXdr = txBuilder.setTimeout(90).build().toXDR();
+
+    status("Approve in xBull to receive Testnet USDC…");
+    const { signedTxXdr, error } = await s.wallet.signTransaction(unsignedXdr, {
+      networkPassphrase,
+      address,
+    });
+    if (error || !signedTxXdr) throw Error("Funding canceled in xBull.");
+    const signed = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
+    const original = TransactionBuilder.fromXDR(unsignedXdr, networkPassphrase);
+    if (
+      signed.source !== address ||
+      !Buffer.from(original.hash()).equals(Buffer.from(signed.hash())) ||
+      !signed.signatures.some((sig) =>
+        Keypair.fromPublicKey(address).verify(signed.hash(), sig.signature()),
+      )
+    ) {
+      throw Error("Invalid transaction signature.");
+    }
+    status("Confirming on Stellar testnet…");
+    const submitted = await horizon.submitTransaction(signed);
+    const after = await sync(s);
+    return { ...after, hash: submitted.hash };
+  } finally {
+    busy = false;
+  }
+}
 window.gate = Object.freeze({
   connect,
   format,
   units,
   transact,
+  fundTestnet,
   disconnect() {
-    session?.wallet.disconnect?.().catch(() => {});
+    const prev = session;
     session = null;
+    Promise.resolve(prev?.wallet?.disconnect?.()).catch(() => {});
   },
 });
