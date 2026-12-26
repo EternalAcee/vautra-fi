@@ -1201,3 +1201,332 @@ html {
     background-position: center, center, center 34%;
   }
 }
+
+/* === Vault UX Cleanup & Mobile Field Alignment (Dec 2026) === */
+header.subhead {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: min(1100px, 90%) !important;
+  margin: 0 auto !important;
+  height: 70px !important;
+  gap: 12px;
+}
+.head-right {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+.backbtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #1a1817;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #fff;
+  display: inline-grid;
+  place-items: center;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+.backbtn:hover {
+  background: #262321;
+}
+.backbtn svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.wallet-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.copy-addr {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1b1918;
+  color: #e6dcd2;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.copy-addr.copied {
+  color: #8ee0a7;
+  border-color: rgba(142, 224, 167, 0.55);
+}
+.copy-addr svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.net {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #e8ded5 !important;
+  white-space: nowrap;
+}
+.net:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff9c42;
+  box-shadow: 0 0 8px 2px rgba(255, 156, 66, 0.72);
+  margin: 0;
+  display: inline-block;
+}
+
+.vault-main {
+  margin-top: 28px !important;
+  padding-bottom: 44px;
+}
+.vault-main h1 {
+  margin-bottom: 22px !important;
+}
+.summary-card h2 {
+  margin-top: 0 !important;
+}
+.summary-card #status {
+  margin-top: 10px !important;
+  color: #b8aea5 !important;
+  font-size: 14px;
+}
+.pair {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 24px !important;
+  padding-top: 20px !important;
+}
+.pair strong {
+  margin-top: 0 !important;
+  margin-bottom: 5px;
+  font-size: 20px !important;
+  font-variant-numeric: tabular-nums;
+}
+.pair .dim {
+  font-size: 12.5px !important;
+  color: #a99f96 !important;
+}
+
+/* Fix .field alignment across mobile & desktop */
+body #home .field {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  padding: 16px !important;
+  margin: 18px 0 14px !important;
+  border-radius: 16px !important;
+}
+.field-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  width: 100% !important;
+  min-width: 0;
+}
+.field-row label,
+.field-row span {
+  margin: 0 !important;
+  line-height: 1.25;
+}
+.field-input input {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  text-align: left !important;
+  font-size: 32px !important;
+  line-height: 1.15 !important;
+  font-variant-numeric: tabular-nums;
+  background: transparent !important;
+  border: 0 !important;
+  outline: none;
+}
+.field-input .token {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  flex-shrink: 0 !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
+}
+.coin-sm {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #2775ca;
+  color: #fff;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+#max {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 132, 51, 0.14);
+  color: #ff9857;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.extra-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+  margin: 4px 2px 6px;
+}
+.cta {
+  min-height: 48px !important;
+  transition: filter 0.15s, opacity 0.15s, transform 0.1s;
+}
+.cta:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+.cta:not(:disabled):active {
+  transform: scale(0.99);
+}
+.yield-link-wrap {
+  text-align: center;
+  margin-top: 12px;
+}
+.yield-link {
+  display: inline-block;
+  color: #ff9447;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  padding: 6px 12px;
+}
+.yield-link:hover {
+  text-decoration: underline;
+}
+.hint:empty {
+  display: none;
+}
+.info {
+  border-bottom: 0 !important;
+  margin-top: 22px !important;
+  padding: 18px 4px 0 !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.info p {
+  margin: 0 !important;
+  color: #a99f96 !important;
+  font-size: 13px !important;
+  line-height: 1.5;
+}
+
+/* Connected popup (#fundsBox) shared styling inside Vault */
+#fundsBox {
+  width: min(92vw, 410px);
+  margin: auto;
+  padding: 24px;
+  border: none;
+  border-radius: 22px;
+  background: #131211;
+  color: #fff;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+}
+#fundsBox::backdrop {
+  background: #000b;
+  backdrop-filter: blur(4px);
+}
+#fundsBox .funds-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+#fundsBox h3 {
+  font-size: 20px;
+  font-weight: 500;
+  margin: 0;
+  text-transform: none;
+}
+#fundsBox .close {
+  background: none;
+  border: none;
+  color: #9e938a;
+  font-size: 22px;
+  cursor: pointer;
+}
+#fundsBox .funds-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+#fundsBox .funds-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14.5px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+#fundsBox .funds-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+#fundsBox .funds-row span {
+  color: #b5aba2;
+}
+#fundsBox .funds-status {
+  font-size: 12.5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #1f1c19;
+  margin-bottom: 14px;
+}
+#fundsBox .funds-cta {
+  display: block;
+  width: 100%;
+  padding: 14px 18px;
+  border: none;
+  border-radius: 32px;
+  background: #ff8433;
+  color: #190d06;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+#fundsBox .funds-exit {
+  display: block;
+  width: 100%;
+  padding: 14px 18px;
+  border: none;
+  border-radius: 32px;
+  background: #ff8433;
+  color: #190d06;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (max-width: 800px) {
+  .vault-main {
+    margin-top: 20px !important;
+  }
+  .vault-main h1 {
+    font-size: 38px !important;
+    margin-bottom: 18px !important;
+  }
+  .field-input input {
+    font-size: 28px !important;
+  }
+}

@@ -1,4 +1,4 @@
-const money = (x) => window.gate.format(x),
+const money = (x) => window.formatClean(x),
   unit = (x) => money(x) + " USDC";
 
 export function renderVault() {
@@ -7,124 +7,165 @@ export function renderVault() {
     go = window.go,
     k = window.route,
     deposit = k === "Deposit",
+    borrow = k === "Borrow",
+    repay = k === "Repay",
+    withdraw = k === "Withdraw",
     m = q("#sheet"),
     input = q("#amount"),
     action = q("#action"),
     hint = q("#hint"),
+    extraRow = q("#extraRow"),
+    extraLabel = q("#extraLabel"),
+    creditEl = q("#credit"),
+    yieldWrap = q("#yieldLinkWrap"),
+    pairEl = q("#pair"),
     keys = ["Deposit", "Borrow", "Repay", "Withdraw"],
     i = keys.indexOf(k),
     noun = ["deposit", "loan", "repayment", "withdrawal"][i],
-    left = s.deposited / 2n - s.debt,
+    left = s.deposited / 2n - s.debt > 0n ? s.deposited / 2n - s.debt : 0n,
     max = [s.wallet, left, s.debt, s.debt ? 0n : s.coll][i];
-  q(".logo").onclick = (e) => {
+
+  q(".backbtn").onclick = (e) => {
     e.preventDefault();
     go("Home");
   };
-  q("header nav button:first-child").onclick = () => go("Deposit");
-  q("header nav button:last-child").onclick = q("#historyBtn").onclick = () =>
-    go("Activity");
+  const copyBtn = q("#copyAddr");
+  if (copyBtn) copyBtn.onclick = () => window.copyAddress(copyBtn);
   q("#wallet").onclick = () => window.accountBox();
   q("#wallet").textContent = window.shortAddress();
+
   q("#balance").textContent = money(s.coll);
-  q("#status").textContent = s.debt
+  q("#status").textContent = repay
     ? "Repay in full to withdraw your collateral."
-    : s.coll
-      ? "Net deposits and debt are public."
-      : "Deposit USDC to start borrowing.";
+    : borrow
+      ? "Borrow 50% maximum"
+      : deposit
+        ? "Deposit USDC to start borrowing."
+        : s.debt
+          ? "Repay your loan before withdrawing."
+          : "Withdraw unlocked USDC to your wallet.";
+
+  // Labels sit under their values; hide the pair card on Repay to keep it uncluttered.
+  pairEl.hidden = repay;
   q("#available").textContent = unit(left);
   q("#debt").textContent = unit(s.debt);
-  const ltv = s.deposited ? Number((s.debt * 10000n) / s.deposited) / 100 : 0;
-  q("#bar").style.width = ltv * 2 + "%";
-  q("#ltv").textContent = ltv + "% loan-to-value";
+
+  const tabsEl = q(".tabs");
+  tabsEl.innerHTML = "";
   keys.forEach((x, j) => {
     const b = document.createElement("button");
+    b.type = "button";
     b.textContent = x;
     b.className = k === x ? "active" : "";
     b.disabled = (j === 2 && !s.debt) || (j === 3 && !!s.debt);
     b.onclick = () => go(x);
-    q(".tabs").append(b);
+    tabsEl.append(b);
   });
-  q("#label").textContent = i === 2 ? "Full repayment" : k + " amount";
+
+  q("#label").textContent = repay ? "Repayment amount" : k + " amount";
   q("#funds").textContent = [
     "Wallet balance",
-    "Available to borrow",
+    "Borrow limit",
     "Wallet balance",
     "Unlocked collateral",
   ][i];
-  q("#limit").textContent = unit(i === 2 ? s.wallet : max);
-  input.readOnly = i === 2;
-  if (i === 2) input.value = money(max);
-  q("#max").hidden = i === 2;
-  action.insertAdjacentHTML(
-    "beforebegin",
-    '<div class="flex dim" style="margin-top:12px"><span>' +
-      [
-        "Borrowing limit after deposit",
-        "Full repayment",
-        "Collateral to unlock",
-        "Remaining collateral",
-      ][i] +
-      '</span><span id="credit"></span></div>',
-  );
+  q("#limit").textContent = unit(repay ? s.wallet : max);
+
+  input.value = "";
+  input.readOnly = repay;
+  if (repay) input.value = window.gate?.formatExact ? window.gate.formatExact(max) : money(max);
+  q("#max").hidden = repay;
+
+  // Extra summary row:
+  // - Deposit: NO borrowing limit after deposit row (belongs on Borrow tab)
+  // - Borrow: show debt after borrow
+  // - Repay: NO "Collateral to unlock" row
+  // - Withdraw: show remaining collateral
+  if (borrow) {
+    extraRow.hidden = false;
+    extraLabel.textContent = "Borrow limit remaining";
+  } else if (withdraw) {
+    extraRow.hidden = false;
+    extraLabel.textContent = "Remaining collateral";
+  } else {
+    extraRow.hidden = true;
+    extraLabel.textContent = "";
+  }
+
+  // "Go to Yield" shows ONLY under "Review loan" after a Borrow transaction completes.
+  yieldWrap.hidden = !(borrow && window.lastBorrowDone);
+  const yieldLink = yieldWrap.querySelector("a");
+  if (yieldLink) {
+    yieldLink.onclick = (e) => {
+      e.preventDefault();
+      go("Yield");
+    };
+  }
+
   function readAmount() {
     try {
-      const n = window.gate.units(input.value.trim());
-      return n > 0n && n <= max && (i !== 2 || (n === max && s.wallet >= n))
+      const val = input.value.trim();
+      if (!val) return null;
+      const n = window.gate.units(val);
+      return n > 0n && n <= max && (!repay || (n === max && s.wallet >= n))
         ? n
         : null;
     } catch {
       return null;
     }
   }
+
   function update() {
     const amount = readAmount();
-    q("#credit").textContent = amount
-      ? unit(
-          [
-            (s.deposited + amount) / 2n,
-            s.debt + amount,
-            s.coll,
-            s.coll - amount,
-          ][i],
-        )
-      : "—";
+    if (borrow) {
+      const rem = amount ? left - amount : left;
+      creditEl.textContent = unit(rem > 0n ? rem : 0n);
+    } else if (withdraw) {
+      creditEl.textContent = amount ? unit(s.coll - amount) : "—";
+    }
+
     action.disabled = !amount;
     action.textContent = "Review " + noun;
-    hint.textContent =
-      input.value && !amount
-        ? "Enter up to " + unit(max) + "."
-        : [
-            "Deposit amounts are public on Stellar.",
-            "Borrow up to 50% of your collateral.",
-            "Full repayment required.",
-            "Withdrawal amounts are public on Stellar.",
-          ][i];
-    if (i === 2 && s.wallet < s.debt)
-      hint.textContent = "Insufficient USDC for full repayment.";
-    if (!max) {
-      const target = s.debt ? "Repay" : "Deposit";
-      action.disabled = k === target;
-      action.textContent = target + " USDC";
-      action.onclick = () => go(target);
-      hint.textContent = s.debt
-        ? i === 1
-          ? "Borrowing limit reached."
-          : "Repay the loan first."
-        : deposit
-          ? s.need || "Fund your xBull wallet with test USDC and reconnect."
-          : s.coll && i === 1
-            ? "Deposit more USDC to increase your limit."
-            : "Deposit collateral first.";
+    action.onclick = () => {
+      const amt = readAmount();
+      if (amt) review(amt);
+    };
+
+    if (input.value && !amount && !repay) {
+      hint.textContent = "Enter up to " + unit(max) + ".";
+    } else if (repay && s.wallet < s.debt) {
+      hint.textContent = "Insufficient USDC to repay.";
+    } else if (borrow && !s.deposited) {
+      action.disabled = true;
+      action.textContent = "Review loan";
+      hint.textContent = "Deposit USDC collateral first.";
+    } else if (borrow && left <= 0n) {
+      action.disabled = true;
+      action.textContent = "Review loan";
+      hint.textContent = "Already at the 50% borrow limit.";
+    } else if (withdraw && s.debt > 0n) {
+      action.disabled = true;
+      action.textContent = "Review withdrawal";
+      hint.textContent = "Repay your loan before withdrawing.";
+    } else if (withdraw && s.coll === 0n) {
+      action.disabled = true;
+      action.textContent = "Review withdrawal";
+      hint.textContent = "Deposit USDC collateral first.";
+    } else if (deposit && !s.wallet) {
+      action.disabled = true;
+      action.textContent = "Review deposit";
+      hint.textContent = s.need || "Add test USDC to your wallet first.";
+    } else {
+      hint.textContent = "";
     }
   }
+
   input.oninput = update;
   q("#max").onclick = () => {
-    input.value = money(max);
+    input.value = window.gate?.formatExact
+      ? window.gate.formatExact(max)
+      : money(max);
     update();
-  };
-  action.onclick = () => {
-    const amount = readAmount();
-    if (amount) review(amount);
   };
   update();
 
@@ -132,16 +173,18 @@ export function renderVault() {
   const head = "<small>Stellar · USDC</small>";
   let pending = false,
     confirmed = false;
+
   function sheet(html, animate) {
     m.getAnimations().forEach((a) => a.cancel());
     m.innerHTML = html;
     if (!m.open) m.showModal();
     if (animate) window.riseSheet?.(m, 0, true);
   }
+
   function review(amount) {
     const w = s.wallet + ([0, 2].includes(i) ? -amount : amount);
-    const c = s.coll + (deposit ? amount : i === 3 ? -amount : 0n);
-    const d = s.debt + (i === 1 ? amount : i === 2 ? -amount : 0n);
+    const c = s.coll + (deposit ? amount : withdraw ? -amount : 0n);
+    const d = s.debt + (borrow ? amount : repay ? -amount : 0n);
     sheet(
       head +
         "<h2>Review " +
@@ -151,24 +194,14 @@ export function renderVault() {
         "</div>" +
         row("Wallet after " + noun, unit(w)) +
         row("Vault collateral", unit(c)) +
-        row(
-          deposit ? "Borrowing limit" : "Outstanding loan",
-          unit(deposit ? (s.deposited + amount) / 2n : d),
-        ) +
-        "<p class=note>" +
-        [
-          "Your deposit amount is public on Stellar.",
-          "Repay in full before withdrawing your collateral.",
-          "Your collateral stays in the vault until you withdraw it.",
-          "Your withdrawal amount is public on Stellar.",
-        ][i] +
-        "</p>" +
+        row("Outstanding loan", unit(d)) +
         "<button class=cta>Continue to wallet</button><button class=back>Back</button>",
       true,
     );
     m.querySelector(".cta").onclick = () => submit(amount);
     m.querySelector(".back").onclick = () => m.close();
   }
+
   async function submit(amount) {
     if (pending || confirmed) return;
     pending = true;
@@ -176,7 +209,7 @@ export function renderVault() {
       head +
         '<div class="badge spin"></div><h2>Confirming ' +
         noun +
-        "</h2><p class=note role=status></p>",
+        '</h2><p class=note role=status></p>',
     );
     const status = m.querySelector("[role=status]");
     const notify = (text) => (status.textContent = text);
@@ -201,6 +234,8 @@ export function renderVault() {
         d: s.debt,
         hash: result.hash,
       });
+      window.saveLogs?.(s.address, s.logs);
+      if (borrow) window.lastBorrowDone = true;
       confirmed = true;
       sheet(
         head +
@@ -216,17 +251,21 @@ export function renderVault() {
           row("Wallet balance", unit(s.wallet)) +
           row("Vault collateral", unit(s.coll)) +
           row("Outstanding loan", unit(s.debt)) +
-          "<button class=cta>View my vault</button>",
+          '<button class=cta>' +
+          (borrow ? "Back to Borrow" : "View my vault") +
+          "</button>",
         true,
       );
-      m.querySelector(".cta").onclick = () =>
-        go(["Borrow", "Repay", "Withdraw", "Deposit"][i], true);
+      m.querySelector(".cta").onclick = () => {
+        m.close();
+        go(borrow ? "Borrow" : ["Borrow", "Borrow", "Withdraw", "Deposit"][i], true);
+      };
     } catch (error) {
       sheet(
         head +
           "<h2>" +
           ["Deposit", "Loan", "Repayment", "Withdrawal"][i] +
-          " not confirmed</h2><p class=note role=alert></p><button class=back>Back</button>",
+          ' not confirmed</h2><p class=note role=alert></p><button class=back>Back</button>',
       );
       m.querySelector("[role=alert]").textContent =
         error.message || "Check xBull before retrying.";
@@ -235,8 +274,12 @@ export function renderVault() {
       pending = false;
     }
   }
+
   m.oncancel = (e) => {
     if (pending || confirmed) e.preventDefault();
-    if (confirmed) go(["Borrow", "Repay", "Withdraw", "Deposit"][i], true);
+    if (confirmed) {
+      m.close();
+      go(borrow ? "Borrow" : ["Borrow", "Borrow", "Withdraw", "Deposit"][i], true);
+    }
   };
 }

@@ -1,117 +1,129 @@
 import { draw } from "./home1.js";
 
-const money = (x) => window.gate.format(x),
+const money = (x) => window.formatClean(x),
   unit = (x) => money(x) + " USDC";
 
-export function renderHome() {
+const PRICE_CACHE_KEY = "vautra_prices_v1";
+const DEFAULT_PRICES = {
+  USDC: 1,
+  XLM: 0.28,
+  BTC: 95000,
+  ETH: 3300,
+  SOL: 190,
+};
+
+function readCachedPrices() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(PRICE_CACHE_KEY) || "null");
+    if (raw?.ts && Date.now() - raw.ts < 5 * 60 * 1000 && raw.prices)
+      return raw.prices;
+  } catch {}
+  return null;
+}
+
+function formatPrice(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  if (value < 1) return "$" + value.toFixed(4).replace(/0+$/, "").replace(/\.$/, ".00");
+  if (value >= 1000)
+    return (
+      "$" +
+      value.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
+    );
+  return "$" + value.toFixed(2);
+}
+
+let priceFetchStarted = false;
+function paintPrices(prices, guest, masked, walletBalance) {
+  document.querySelectorAll(".asset .price").forEach((el) => {
+    const sym = el.getAttribute("data-coin");
+    const priceText = formatPrice(prices[sym] ?? DEFAULT_PRICES[sym]);
+    if (sym === "USDC" && !guest) {
+      el.innerHTML =
+        priceText +
+        "<small>" +
+        (masked ? "••••" : unit(walletBalance)) +
+        "</small>";
+    } else {
+      el.textContent = priceText;
+    }
+  });
+}
+
+function ensureLivePrices(cb) {
+  const cached = readCachedPrices();
+  if (cached) {
+    cb(cached);
+    return;
+  }
+  cb(DEFAULT_PRICES);
+  if (priceFetchStarted) return;
+  priceFetchStarted = true;
+  fetch(
+    "https://api.coingecko.com/api/v3/simple/price?ids=stellar,bitcoin,ethereum,solana&vs_currencies=usd",
+  )
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (!data) return;
+      const prices = {
+        USDC: 1,
+        XLM: data.stellar?.usd ?? DEFAULT_PRICES.XLM,
+        BTC: data.bitcoin?.usd ?? DEFAULT_PRICES.BTC,
+        ETH: data.ethereum?.usd ?? DEFAULT_PRICES.ETH,
+        SOL: data.solana?.usd ?? DEFAULT_PRICES.SOL,
+      };
+      try {
+        sessionStorage.setItem(
+          PRICE_CACHE_KEY,
+          JSON.stringify({ ts: Date.now(), prices }),
+        );
+      } catch {}
+      cb(prices);
+    })
+    .catch(() => {})
+    .finally(() => {
+      priceFetchStarted = false;
+    });
+}
+
+export function renderHome(opts = {}) {
   const s = window.pos || { wallet: 0n, coll: 0n, debt: 0n, logs: [] },
     guest = window.route.includes("guest"),
     go = window.go;
   let masked = false;
+
   function sync() {
     const q = (x) => document.querySelector(x),
       all = (x) => [...document.querySelectorAll(x)];
     const show = (x) => (guest ? "—" : masked ? "••••" : "$" + money(x));
-    const intro = q(".intro"),
-      n = Number(window.route) - 1;
-    if (intro && n < 4) {
-      const v = window.design;
-      document.body.classList.add("variant" + v);
-      const data = [
-        [
-          "Borrow against your USDC.",
-          "Deposit USDC as collateral in your Stellar vault. Your deposit sets how much you can borrow.",
-          "Collateral",
-          "1,000 USDC",
-          "Available to borrow",
-          "500 USDC",
-        ],
-        [
-          "Borrow up to 50%.",
-          "With 1,000 USDC deposited, borrow up to 500. Repay the full loan to withdraw your collateral.",
-          "Loan amount",
-          "300 USDC",
-          "Full repayment",
-          "300 USDC",
-        ],
-        [
-          "Know what stays private.",
-          "The token balance is confidential. Deposits, withdrawals and outstanding debt are public.",
-          "Vault balance",
-          "Hidden",
-          "USDC deposit",
-          "Public",
-        ],
-      ][n] || [q("h1").textContent, q(".intro p").textContent];
-      q("h1").textContent = data[0];
-      q(".intro p").textContent = data[1];
-      q(".art").innerHTML =
-        v === 2
-          ? '<div class="example"><div class="brand">Vautra</div><small>' +
-            data[2] +
-            "</small><strong>" +
-            data[3] +
-            '</strong><div class="metric">' +
-            data[4] +
-            "<b>" +
-            data[5] +
-            "</b></div></div>"
-          : v === 3
-            ? '<div class="number">0' + (n + 1) + " <span>/ 03</span></div>"
-            : "";
-      if (v === 1) {
-        const defs =
-          '<defs><linearGradient id="rim" x2=".8" y2="1"><stop stop-color="#fff1cb"/><stop offset=".26" stop-color="#ff9b46"/><stop offset=".52" stop-color="#9a330a"/><stop offset=".77" stop-color="#ff7022"/><stop offset="1" stop-color="#ffdd9d"/></linearGradient><linearGradient id="face" x2=".45" y2="1"><stop stop-color="#ffb065"/><stop offset=".32" stop-color="#ac4116"/><stop offset=".8" stop-color="#30130d"/><stop offset="1" stop-color="#120c09"/></linearGradient><linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#ffc799" stop-opacity=".78"/><stop offset=".43" stop-color="#39130b" stop-opacity=".92"/><stop offset="1" stop-color="#110d0b"/></linearGradient></defs>';
-        const coin =
-          '<g transform="rotate(-14) scale(.89 1)"><circle cx="11" r="77" fill="url(#rim)"/><circle r="77" fill="url(#face)" stroke="url(#rim)" stroke-width="5"/><circle r="67" fill="none" stroke="#ffd3ab" opacity=".4"/><g fill="none" stroke="#fff1d6" stroke-width="7" stroke-linecap="round"><path d="M-26 -44 A51 51 0 0 0 -26 44 M26 -44 A51 51 0 0 1 26 44 M17 -19 C10 -36 -22 -31 -18 -12 C-14 3 18 -5 18 14 C18 33 -12 33 -19 20 M0 -38V-29 M0 29V38"/></g></g>';
-        const art = [
-          '<g transform="translate(160 95) scale(.86)">' +
-            coin +
-            '</g><path d="M52 137L160 177 268 137V175L160 218 52 175Z" fill="url(#glass)" stroke="url(#rim)" stroke-width="2"/><path d="M52 149L160 189 268 149" fill="none" stroke="#ff8839" stroke-width="3"/>',
-          '<g transform="translate(160 116) rotate(-10)"><circle r="88" fill="url(#glass)" stroke="url(#rim)" stroke-width="3"/><path d="M-75 0A75 75 0 0 1 75 0" fill="none" stroke="url(#rim)" stroke-width="12" stroke-linecap="round"/><path d="M-75 0A75 75 0 0 0 75 0" fill="none" stroke="#ffb77b" stroke-opacity=".5" stroke-dasharray="2 7" stroke-width="7"/><text y="18" text-anchor="middle" font-size="48" font-weight="600" fill="#fff0da">50%</text></g>',
-          '<path d="M160 18Q204 47 248 48V106Q248 177 160 216Q72 177 72 106V48Q116 47 160 18Z" fill="url(#glass)" stroke="url(#rim)" stroke-width="6"/><path d="M160 32Q199 57 234 60V106Q234 169 160 201Q86 169 86 106V60Q121 57 160 32Z" fill="none" stroke="#ffbb7d" opacity=".5"/><path d="M135 111V91a25 25 0 0 1 50 0V111" fill="none" stroke="url(#rim)" stroke-width="10"/><rect x="120" y="102" width="80" height="59" rx="12" fill="url(#rim)"/><path d="M160 125v14" stroke="#481900" stroke-width="9" stroke-linecap="round"/>',
-        ];
-        art[3] =
-          '<g stroke="url(#rim)" stroke-width="5" stroke-linejoin="round"><path d="M62 79Q51 63 76 55L213 24 230 85Z" fill="url(#face)"/><rect x="58" y="64" width="199" height="138" rx="24" fill="url(#glass)"/><rect x="186" y="109" width="82" height="48" rx="18" fill="url(#face)"/><circle cx="210" cy="133" r="6" fill="#ffdfb3"/></g>';
-        q(".art").innerHTML =
-          '<svg viewBox="0 0 320 240">' + defs + art[n] + "</svg>";
-      }
-    }
     const cap = q(".cap span");
     if (cap) {
       cap.textContent = "Price";
-      q(".summary h1").textContent = show(
-        q(".feature") ? s.wallet : s.wallet + s.coll - s.debt,
-      );
-      if (q(".feature"))
-        q(".feature div:nth-child(3)").innerHTML =
+      const summaryVal = q(".summary h1");
+      if (summaryVal) summaryVal.textContent = show(s.wallet);
+      const featVal = q(".feature div:nth-child(3)");
+      if (featVal)
+        featVal.innerHTML =
           show(s.coll) + "<small>Collateral</small>";
-      all(".stats b").forEach(
-        (el, j) => (el.textContent = show([s.wallet, s.coll, s.debt][j])),
-      );
-      all(".asset .price").forEach(
-        (p, j) =>
-          (p.innerHTML =
-            (j ? "—" : "$1.00") +
-            (!j && !guest
-              ? "<small>" + (masked ? "••••" : unit(s.wallet)) + "</small>"
-              : "")),
-      );
       all(".actions a").forEach((el, j) => {
-        el.style.opacity = 1;
-        el.href = "#" + ["Deposit", "Borrow", "Withdraw"][j];
+        el.href = guest ? "#wallet" : "#" + ["Deposit", "Borrow", "Withdraw"][j];
       });
-      q(".asset").onclick = null;
+      ensureLivePrices((prices) =>
+        paintPrices(prices, guest, masked, s.wallet),
+      );
     }
+
     if (window.route === "Activity" && s.logs.length) {
       const panel = q("article");
       panel.className = "ledger";
       const info = {
-        Deposit: ["Deposit", "↘", "Wallet → Vault"],
-
-        Borrow: ["Borrow", "↗", "Pool → Wallet"],
-        Repay: ["Repayment", "↙", "Wallet → Pool"],
-        Withdraw: ["Withdrawal", "↖", "Vault → Wallet"],
+        Deposit: ["Deposited", "↘"],
+        Borrow: ["Borrowed", "↗"],
+        Repay: ["Repaid", "↙"],
+        Yield: ["Yield", "✦"],
+        Withdraw: ["Withdrew", "↖"],
       };
       const num = (v) => (masked ? "••••" : unit(v));
       const time = (t) =>
@@ -122,78 +134,68 @@ export function renderHome() {
           minute: "2-digit",
         });
       panel.innerHTML = s.logs
-        .map(
-          ({ k, v, t }) =>
-            '<button class="entry"><span class="glyph">' +
-            info[k][1] +
-            "</span><span>" +
-            info[k][0] +
+        .map(({ k, v, t, hash }) => {
+          const meta = info[k] || [k, "•"];
+          const sign = ["Deposit", "Repay"].includes(k) ? "−" : "+";
+          const txLink = hash
+            ? '<a class="tx-link" target="_blank" rel="noopener noreferrer" href="https://stellar.expert/explorer/testnet/tx/' +
+              encodeURIComponent(hash) +
+              '">View tx ↗</a>'
+            : "";
+          return (
+            '<div class="entry">' +
+            '<span class="glyph">' +
+            meta[1] +
+            "</span>" +
+            '<span class="entry-main">' +
+            meta[0] +
             "<time>" +
             time(t) +
-            '</time></span><span class="sum">' +
-            (masked ? "" : ["Deposit", "Repay"].includes(k) ? "−" : "+") +
+            "</time>" +
+            txLink +
+            "</span>" +
+            '<span class="sum">' +
+            (masked ? "" : sign) +
             num(v) +
-            "<em>Confirmed</em></span><b>›</b></button>",
-        )
+            "<em>Confirmed</em></span>" +
+            "</div>"
+          );
+        })
         .join("");
-      const modal = document.createElement("dialog");
-      modal.id = "receipt";
-      document.body.append(modal);
-      const line = (k, v) =>
-        '<div class="receiptLine"><label>' + k + "</label>" + v + "</div>";
-      all(".entry").forEach(
-        (el, j) =>
-          (el.onclick = () => {
-            const { k, v, t, w, c, d, hash } = s.logs[j];
-            modal.innerHTML =
-              '<button aria-label="Close">×</button><span style="color:#ff913f">Confirmed</span><h2>' +
-              info[k][0] +
-              "</h2><p>" +
-              time(t) +
-              " · Stellar testnet</p>" +
-              line("Amount", num(v)) +
-              line("Transfer", info[k][2]) +
-              line("Wallet after", num(w)) +
-              line("Collateral after", num(c)) +
-              line("Loan after", num(d)) +
-              line(
-                "Transaction",
-                '<a target="_blank" rel="noopener noreferrer" href="https://stellar.expert/explorer/testnet/tx/' +
-                  encodeURIComponent(hash) +
-                  '">View on Stellar Expert ↗</a>',
-              );
-            modal.querySelector("button").onclick = () => modal.close();
-            modal.onclick = (e) => {
-              if (
-                e.target === modal &&
-                e.clientX < modal.getBoundingClientRect().left
-              )
-                modal.close();
-            };
-            modal.showModal();
-          }),
-      );
     }
   }
+
   function redraw() {
-    draw();
+    draw(opts);
     sync();
   }
   redraw();
+
   let connecting = false;
   document.body.onclick = (e) => {
+    const copyBtn = e.target.closest("[data-copy-addr]");
+    if (copyBtn) {
+      e.preventDefault();
+      return window.copyAddress(copyBtn);
+    }
     if (e.target.closest("[data-toggle-balance]")) {
       masked = !masked;
       return redraw();
     }
+    // Let direct external tx links open normally in a new tab.
+    if (e.target.closest(".tx-link")) return;
+
     const link = e.target.closest("a,.asset");
-    if (!link || link.disabled || link.closest("#receipt")) return;
+    if (!link || link.disabled) return;
     e.preventDefault();
     if (link.getAttribute("aria-disabled") === "true" || connecting) return;
+
     if (link.matches(".choice")) {
       connecting = true;
       const status = document.querySelector(".box small");
-      const notify = (message) => (status.textContent = message);
+      const notify = (message) => {
+        if (status) status.textContent = message;
+      };
       notify("Approve the connection in xBull.");
       link.setAttribute("aria-disabled", "true");
       window.connect(notify).catch((error) => {
@@ -204,14 +206,13 @@ export function renderHome() {
       return;
     }
     if (link.matches("header .pill") && !guest) return window.accountBox();
-    if (link.matches(".feature,.asset,.actions a"))
-      go(
-        guest
-          ? "wallet"
-          : link.matches(".actions a")
-            ? link.textContent
-            : "Deposit",
-      );
-    else go(link.getAttribute("href").slice(1));
+    if (link.matches(".feature,.asset")) {
+      return go(guest ? "wallet" : "Deposit");
+    }
+    if (link.matches(".actions a")) {
+      return go(guest ? "wallet" : link.textContent.trim());
+    }
+    const href = link.getAttribute("href");
+    if (href && href.startsWith("#")) go(href.slice(1));
   };
 }

@@ -2,71 +2,341 @@ import { renderHome } from "./home2.js";
 import { renderVault } from "./vault1.js";
 import { motion } from "./motion.js";
 
-const vaultHTML =
-  '<header><a style="color:inherit;text-decoration:none" href="#Home" class=logo>Vautra</a><nav><button class=active>Vault</button><button>Activity</button></nav><div class=flex><span class=net>Testnet</span><button class=pill id=wallet>Connect wallet</button></div></header>\n<main><h1>Your <i id=title>vault.</i></h1>\n<section id=home><article><div class=flex><small>Collateral</small><span class=lock><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 018 0v3M12 14v3"/></svg>Confidential</span></div>\n<h2><output id=balance>—</output> <span>USDC</span></h2><p id=status>Connect your wallet to see your vault balance.</p>\n<div class=pair><div><div class=dim>Available to borrow</div><strong id=available>— USDC</strong></div><div><div class=dim>Outstanding loan</div><strong id=debt>— USDC</strong></div></div>\n<div class=track><div id=bar></div></div><div class="flex dim"><span id=ltv>Loan-to-value</span><span>50% maximum</span></div></article>\n<article><nav class=tabs></nav><div class=field><div class="flex dim"><label for=amount id=label>Deposit amount</label><button id=max>Max</button></div><div class=flex><input type=text inputmode=decimal placeholder="0.00" id=amount><div class=token><span class=coin>＄</span> USDC</div></div><div class="flex dim"><span id=funds>Wallet balance</span><span id=limit>— USDC</span></div></div>\n<button class=cta id=action>Connect wallet</button><div class=hint id=hint>Deposit amounts are public on Stellar.</div></article></section>\n<article id=historyPanel hidden></article>\n<div class=info><b>What stays <i>hidden?</i></b><p>The token balance is confidential. The lending vault publicly records net deposits and debt.</p></div>\n<footer><span>Stellar · USDC lending vault</span><button id=historyBtn>View activity</button></footer></main>\n\r\n\r\n\r\n\n<dialog id=sheet></dialog>';
-window.design = 1;
+const backIcon =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const copyIcon =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2"/><path d="M6 15H5a2 2 0 01-2-2V5a2 2 0 012-2h8a2 2 0 012 2v1"/></svg>';
 
+const vaultHTML =
+  '<header class="subhead">' +
+  '<a class="backbtn" href="#Home" aria-label="Back to Home">' + backIcon + "</a>" +
+  '<div class="flex head-right">' +
+  '<span class="net">Testnet</span>' +
+  '<div class="wallet-group">' +
+  '<button class="pill" id="wallet">Connect wallet</button>' +
+  '<button class="copy-addr" id="copyAddr" type="button" aria-label="Copy address" title="Copy address">' + copyIcon + "</button>" +
+  "</div>" +
+  "</div>" +
+  "</header>" +
+  '<main class="vault-main">' +
+  '<h1>Your <i id="title">vault.</i></h1>' +
+  '<section id="home">' +
+  '<article class="summary-card">' +
+  '<h2><output id="balance">0.00</output> <span>USDC</span></h2>' +
+  '<p id="status"></p>' +
+  '<div class="pair" id="pair">' +
+  '<div><strong id="available">0.00 USDC</strong><div class="dim">Available to borrow</div></div>' +
+  '<div><strong id="debt">0.00 USDC</strong><div class="dim">Outstanding loan</div></div>' +
+  "</div>" +
+  "</article>" +
+  '<article class="action-card">' +
+  '<nav class="tabs"></nav>' +
+  '<div class="field">' +
+  '<div class="field-row dim"><label for="amount" id="label">Deposit amount</label><button id="max" type="button">Max</button></div>' +
+  '<div class="field-row field-input"><input type="text" inputmode="decimal" placeholder="0.00" id="amount"><div class="token"><span class="coin-sm" aria-hidden="true">$</span><span>USDC</span></div></div>' +
+  '<div class="field-row dim"><span id="funds">Wallet balance</span><span id="limit">0.00 USDC</span></div>' +
+  "</div>" +
+  '<div class="extra-row dim" id="extraRow" hidden><span id="extraLabel"></span><span id="credit"></span></div>' +
+  '<button class="cta" id="action" type="button">Review deposit</button>' +
+  '<div class="yield-link-wrap" id="yieldLinkWrap" hidden><a class="yield-link" href="#Yield">Go to Yield →</a></div>' +
+  '<div class="hint" id="hint"></div>' +
+  "</article>" +
+  "</section>" +
+  '<div class="info"><p>Your collateral balance in the vault is private. Deposit and withdrawals are public.</p></div>' +
+  "</main>" +
+  '<dialog id="sheet"></dialog>';
+
+window.design = 1;
 window.pos = null;
+window.lastBorrowDone = false;
+window.restoringSession = false;
+
+const SESSION_KEY = "vautra_last_wallet";
+const ONBOARDING_KEY = "vautra_onboarding_seen";
+const LOGS_PREFIX = "vautra_logs:";
+const VAULT_ROUTES = ["Deposit", "Borrow", "Repay", "Withdraw"];
+const APP_ROUTES = ["Home", "Vault", "Yield", "Activity", ...VAULT_ROUTES, "wallet"];
+const INTRO_ROUTES = ["1", "2", "3", "4"];
+
 window.shortAddress = () =>
-  pos.address.slice(0, 4) + "…" + pos.address.slice(-4);
-window.go = function (route, returning = false) {
-  const vault = ["Deposit", "Borrow", "Repay", "Withdraw"];
-  if (!pos && vault.includes(route)) route = "wallet";
-  if (!pos && ["Home", "Portfolio", "Activity"].includes(route))
-    route += "-guest";
-  if (pos && route === "wallet") route = "Home";
-  window.focusVault = returning || !vault.includes(window.route);
-  window.route = route;
-  // Wallet browsers can reject about:srcdoc. Render in the HTTPS page itself.
-  const inVault = vault.includes(route);
+  window.pos?.address
+    ? window.pos.address.slice(0, 4) + "…" + window.pos.address.slice(-4)
+    : "Connect wallet";
+
+window.formatClean = (n = 0n) => {
+  const v = typeof n === "bigint" ? n : BigInt(n || 0);
+  if (window.gate?.format) return window.gate.format(v);
+  const scale = 10000000n;
+  const neg = v < 0n;
+  const abs = neg ? -v : v;
+  const whole = abs / scale;
+  const frac = String(abs % scale).padStart(7, "0");
+  if (abs === 0n) return "0.00";
+  if (whole === 0n) {
+    const t = frac.slice(0, 4).replace(/0+$/, "");
+    return (neg ? "-" : "") + "0." + (t || "00");
+  }
+  return (neg ? "-" : "") + whole.toLocaleString("en-US") + "." + frac.slice(0, 2);
+};
+
+window.copyAddress = async function (btn) {
+  if (!window.pos?.address) return;
+  try {
+    await navigator.clipboard.writeText(window.pos.address);
+    if (btn) {
+      btn.classList.add("copied");
+      btn.setAttribute("title", "Copied!");
+      setTimeout(() => {
+        btn.classList.remove("copied");
+        btn.setAttribute("title", "Copy address");
+      }, 1400);
+    }
+  } catch {}
+};
+
+function loadLogs(address) {
+  if (!address) return [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOGS_PREFIX + address) || "[]");
+    return Array.isArray(raw)
+      ? raw.map((item) => ({
+          ...item,
+          v: BigInt(item.v || 0),
+          w: BigInt(item.w || 0),
+          c: BigInt(item.c || 0),
+          d: BigInt(item.d || 0),
+        }))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+window.saveLogs = function (address, logs) {
+  if (!address) return;
+  try {
+    localStorage.setItem(
+      LOGS_PREFIX + address,
+      JSON.stringify(
+        (logs || []).slice(0, 50).map((item) => ({
+          ...item,
+          v: String(item.v ?? 0n),
+          w: String(item.w ?? 0n),
+          c: String(item.c ?? 0n),
+          d: String(item.d ?? 0n),
+        })),
+      ),
+    );
+  } catch {}
+};
+
+function readSavedWallet() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.address) return parsed;
+  } catch {}
+  return null;
+}
+
+function saveWallet(address, provider = "xbull") {
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ provider, address }));
+  } catch {}
+}
+
+function markOnboardingSeen() {
+  try {
+    localStorage.setItem(ONBOARDING_KEY, "1");
+    localStorage.setItem("flowSeen", "yes");
+  } catch {}
+}
+
+function hasSeenOnboarding() {
+  try {
+    return (
+      localStorage.getItem(ONBOARDING_KEY) === "1" ||
+      localStorage.getItem("flowSeen") === "yes"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function normalizeRoute(raw) {
+  let r = String(raw || "").replace(/^#/, "").split("?")[0];
+  if (r === "returning") return hasSeenOnboarding() ? "Home-guest" : "1";
+  if (r === "Vault") return "Deposit";
+  if (r === "Portfolio") return "Home";
+  if (r === "Home-guest" || r === "Activity-guest" || r === "Yield-guest")
+    return r;
+  if (INTRO_ROUTES.includes(r) || APP_ROUTES.includes(r)) return r;
+  return "";
+}
+
+function resolveInitialRoute() {
+  const fromHash = normalizeRoute(location.hash);
+  const savedWallet = readSavedWallet();
+  if (savedWallet) {
+    window.pos = {
+      address: savedWallet.address,
+      need: null,
+      wallet: 0n,
+      xlm: 0n,
+      hasTrustline: true,
+      coll: 0n,
+      deposited: 0n,
+      debt: 0n,
+      registered: false,
+      logs: loadLogs(savedWallet.address),
+      restoring: true,
+    };
+    window.restoringSession = true;
+    if (fromHash && !INTRO_ROUTES.includes(fromHash) && fromHash !== "wallet")
+      return fromHash.replace(/-guest$/, "");
+    return "Home";
+  }
+  if (fromHash) {
+    if (INTRO_ROUTES.includes(fromHash) && hasSeenOnboarding() && fromHash === "1")
+      return "Home-guest";
+    return fromHash;
+  }
+  if (hasSeenOnboarding() || location.pathname.startsWith("/app")) {
+    return hasSeenOnboarding() ? "Home-guest" : "1";
+  }
+  return "1";
+}
+
+function setHash(route, replace = false) {
+  const target = "#" + route;
+  if (location.hash === target) return;
+  try {
+    if (replace) history.replaceState({ route }, "", target);
+    else history.pushState({ route }, "", target);
+  } catch {
+    location.hash = target;
+  }
+}
+
+window.go = function (route, returning = false, opts = {}) {
+  const { fromHistory = false, replace = false } = opts;
+  let next = normalizeRoute(route) || "Home";
+
+  if (next === "Vault") next = "Deposit";
+  const isGuest = !window.pos;
+  if (isGuest && VAULT_ROUTES.includes(next)) next = "wallet";
+  if (isGuest && ["Home", "Yield", "Activity"].includes(next))
+    next += "-guest";
+  if (!isGuest && next.endsWith("-guest")) next = next.replace(/-guest$/, "");
+  if (!isGuest && next === "wallet") next = "Home";
+
+  // Leaving onboarding marks it seen so future visits skip directly to the app.
+  if (
+    INTRO_ROUTES.includes(window.route) &&
+    !INTRO_ROUTES.includes(next)
+  ) {
+    markOnboardingSeen();
+  }
+  if (next === "Home" || next === "Home-guest" || next === "wallet") {
+    if (hasSeenOnboarding() || window.route === "4") markOnboardingSeen();
+  }
+
+  const prevRoute = window.route;
+  const wasIntro = INTRO_ROUTES.includes(prevRoute);
+  const nextIntro = INTRO_ROUTES.includes(next);
+  window.focusVault = returning || !VAULT_ROUTES.includes(prevRoute);
+  window.route = next;
+
+  if (!fromHistory) setHash(next, replace);
+
+  const inVault = VAULT_ROUTES.includes(next);
   document.getElementById("homeStyle").media = inVault ? "not all" : "all";
   document.getElementById("vaultStyle").media = inVault ? "all" : "not all";
-  document.body.onclick = null;
+
   if (inVault) {
+    document.body.onclick = null;
     document.body.className = "";
-    document.body.innerHTML = vaultHTML;
+    const keepDom =
+      VAULT_ROUTES.includes(prevRoute) &&
+      document.querySelector("#sheet") &&
+      document.querySelector("#home");
+    if (!keepDom) {
+      document.body.innerHTML = vaultHTML;
+      window.scrollTo(0, 0);
+    } else {
+      // Clear stale extra tabs before re-rendering cleanly without page flicker
+      document.querySelector(".tabs").innerHTML = "";
+    }
     renderVault();
-    window.scrollTo(0, 0);
-  } else renderHome();
+  } else {
+    renderHome({ inPlaceIntro: wasIntro && nextIntro });
+  }
   motion();
 };
+
+window.addEventListener("popstate", () => {
+  const target = normalizeRoute(location.hash);
+  if (target && target !== window.route) {
+    window.go(target, false, { fromHistory: true });
+  }
+});
+
+window.addEventListener("hashchange", () => {
+  const target = normalizeRoute(location.hash);
+  if (target && target !== window.route) {
+    window.go(target, false, { fromHistory: true });
+  }
+});
+
+function needsFunding(p) {
+  if (!p) return false;
+  return !p.hasTrustline || (p.wallet ?? 0n) === 0n || (p.xlm ?? 0n) === 0n;
+}
 
 window.connect = async function (status) {
   if (!window.gate)
     throw Error("Wallet support is still loading. Please retry.");
-  const account = await gate.connect(status);
-  pos = {
+  const account = await window.gate.connect(status);
+  saveWallet(account.address, "xbull");
+  markOnboardingSeen();
+  window.restoringSession = false;
+  window.pos = {
     address: account.address,
     need: account.need,
     wallet: account.public,
     xlm: account.xlm ?? 0n,
+    hasTrustline: account.hasTrustline ?? true,
     coll: account.private,
     deposited: account.deposited,
     debt: account.debt,
     registered: account.registered,
-    logs: [],
+    logs: loadLogs(account.address),
+    restoring: false,
   };
-  go("Home");
-  window.fundsBox();
+  window.go("Home", false, { replace: true });
+  // Only pop up the funding dialog automatically if the wallet lacks test XLM or USDC.
+  if (needsFunding(window.pos)) {
+    window.fundsBox({ showFunding: true });
+  }
 };
 
 window.addEventListener("vautra-wallet-disconnected", () => {
   if (!window.pos) return;
   window.pos = null;
-  go("wallet");
+  window.restoringSession = false;
+  window.go("wallet");
 });
 
 function formatXlm(n = 0n) {
-  const whole = n / 10000000n;
-  return whole.toLocaleString("en-US");
+  return window.formatClean(n);
 }
 
 function formatUsd(n = 0n) {
-  if (n === 0n) return "$0.00";
-  return "$" + gate.format(n);
+  return "$" + window.formatClean(n);
 }
 
-window.fundsBox = function () {
+window.fundsBox = function (opts = {}) {
   if (!window.pos) return;
   document.querySelector("#fundsBox")?.remove();
   document.querySelector("#accountBox")?.remove();
@@ -74,34 +344,29 @@ window.fundsBox = function () {
   d.id = "fundsBox";
   document.body.append(d);
 
-  const explorerUrl =
-    "https://stellar.expert/explorer/testnet/account/" +
-    encodeURIComponent(pos.address);
+  const showFunding =
+    opts.showFunding !== undefined ? opts.showFunding : needsFunding(window.pos);
 
   d.innerHTML =
     '<div class="funds-head">' +
-    "<h3>Your Funds</h3>" +
+    "<h3>Connected</h3>" +
     '<button type="button" class="close" aria-label="Close">×</button>' +
     "</div>" +
-    '<a class="funds-addr" target="_blank" rel="noopener noreferrer" href="' +
-    explorerUrl +
-    '"></a>' +
     '<div class="funds-rows">' +
     '<div class="funds-row"><span>Available on Vautra</span><strong id="fb-vautra"></strong></div>' +
     '<div class="funds-row"><span>Test tokens in wallet</span><strong id="fb-usdc"></strong></div>' +
     '<div class="funds-row"><span>Test XLM for fees</span><strong id="fb-xlm"></strong></div>' +
     "</div>" +
-    '<div class="funds-status" id="fb-status" hidden></div>' +
-    '<button type="button" class="funds-cta" id="fb-fund">Get Testnet XLM &amp; USDC</button>' +
-    '<div class="funds-sub">Keeps ~60% test XLM for fees &amp; swaps ~40% into Testnet USDC</div>' +
+    (showFunding
+      ? '<div class="funds-status" id="fb-status" hidden></div>' +
+        '<button type="button" class="funds-cta" id="fb-fund">Get Testnet XLM &amp; USDC</button>'
+      : "") +
     '<button type="button" class="funds-exit" id="fb-disconnect">Disconnect</button>';
 
-  d.querySelector(".funds-addr").textContent = pos.address;
-
   const paintBalances = () => {
-    d.querySelector("#fb-vautra").textContent = formatUsd(pos.coll ?? 0n);
-    d.querySelector("#fb-usdc").textContent = formatUsd(pos.wallet ?? 0n);
-    d.querySelector("#fb-xlm").textContent = formatXlm(pos.xlm ?? 0n);
+    d.querySelector("#fb-vautra").textContent = formatUsd(window.pos.coll ?? 0n);
+    d.querySelector("#fb-usdc").textContent = formatUsd(window.pos.wallet ?? 0n);
+    d.querySelector("#fb-xlm").textContent = formatXlm(window.pos.xlm ?? 0n);
   };
   paintBalances();
 
@@ -121,52 +386,57 @@ window.fundsBox = function () {
     }
   };
 
-  fundBtn.onclick = async () => {
-    if (fundBtn.disabled) return;
-    fundBtn.disabled = true;
-    statusEl.hidden = false;
-    statusEl.className = "funds-status";
-    statusEl.textContent = "Preparing Testnet funding…";
-    try {
-      const updated = await gate.fundTestnet((msg) => {
-        statusEl.textContent = msg;
-      });
-      pos.wallet = updated.public;
-      pos.xlm = updated.xlm ?? pos.xlm;
-      pos.coll = updated.private;
-      pos.deposited = updated.deposited;
-      pos.debt = updated.debt;
-      pos.need = updated.need;
-      pos.registered = updated.registered;
-      paintBalances();
-      statusEl.className = "funds-status ok";
-      statusEl.textContent = "Testnet XLM & USDC funded.";
-      // Refresh the Home page behind the popup without closing the popup
-      const currentDialog = d;
-      if (document.body.contains(currentDialog)) {
+  if (fundBtn) {
+    fundBtn.onclick = async () => {
+      if (fundBtn.disabled) return;
+      fundBtn.disabled = true;
+      statusEl.hidden = false;
+      statusEl.className = "funds-status";
+      statusEl.textContent = "Preparing Testnet funding…";
+      try {
+        const updated = await window.gate.fundTestnet((msg) => {
+          statusEl.textContent = msg;
+        });
+        window.pos.wallet = updated.public;
+        window.pos.xlm = updated.xlm ?? window.pos.xlm;
+        window.pos.hasTrustline = updated.hasTrustline ?? true;
+        window.pos.coll = updated.private;
+        window.pos.deposited = updated.deposited;
+        window.pos.debt = updated.debt;
+        window.pos.need = updated.need;
+        window.pos.registered = updated.registered;
+        paintBalances();
+        statusEl.className = "funds-status ok";
+        statusEl.textContent = "Testnet XLM & USDC funded.";
         const balanceEl = document.querySelector(".summary h1");
         if (balanceEl)
           balanceEl.textContent =
-            "$" + gate.format(pos.wallet + pos.coll - pos.debt);
+            "$" + window.formatClean(window.pos.wallet);
         const assetSmall = document.querySelector(".asset .price small");
-        if (assetSmall) assetSmall.textContent = gate.format(pos.wallet) + " USDC";
+        if (assetSmall)
+          assetSmall.textContent = window.formatClean(window.pos.wallet) + " USDC";
+      } catch (err) {
+        statusEl.className = "funds-status err";
+        statusEl.textContent = err?.message || "Funding failed. Try again.";
+      } finally {
+        fundBtn.disabled = false;
       }
-    } catch (err) {
-      statusEl.className = "funds-status err";
-      statusEl.textContent = err?.message || "Funding failed. Try again.";
-    } finally {
-      fundBtn.disabled = false;
-    }
-  };
+    };
+  }
 
   disconnectBtn.onclick = () => {
     try {
-      gate.disconnect();
+      window.gate?.disconnect();
     } catch {}
-    pos = null;
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {}
+    window.pos = null;
+    window.lastBorrowDone = false;
+    window.restoringSession = false;
     d.close();
     d.remove();
-    go("Home-guest");
+    window.go("Home-guest", false, { replace: true });
   };
 
   d.showModal();
@@ -175,8 +445,52 @@ window.fundsBox = function () {
 window.accountBox = function () {
   window.fundsBox();
 };
-if (location.hash === "#returning") {
-  const seen = localStorage.getItem("flowSeen");
-  localStorage.setItem("flowSeen", "yes");
-  go(seen ? "4" : "1");
-} else go("1");
+
+// Soft auto-restore when /runtime/app.js finishes loading.
+function tryRestoreSavedSession() {
+  const saved = readSavedWallet();
+  if (!saved?.address) return;
+  let attempts = 0;
+  const run = async () => {
+    if (!window.gate?.restoreSession) {
+      if (++attempts < 40) return setTimeout(run, 100);
+      window.restoringSession = false;
+      if (window.pos) window.pos.restoring = false;
+      document.querySelector(".restore-note")?.remove();
+      return;
+    }
+    try {
+      const snap = await window.gate.restoreSession(saved.address, {
+        interactive: false,
+      });
+      if (snap && window.pos?.address === saved.address) {
+        window.pos.wallet = snap.public;
+        window.pos.xlm = snap.xlm ?? 0n;
+        window.pos.hasTrustline = snap.hasTrustline ?? true;
+        window.pos.coll = snap.private;
+        window.pos.deposited = snap.deposited;
+        window.pos.debt = snap.debt;
+        window.pos.need = snap.need;
+        window.pos.registered = snap.registered;
+        window.pos.restoring = false;
+        window.restoringSession = false;
+        // Re-render current route seamlessly without jumping or flashing.
+        if (VAULT_ROUTES.includes(window.route)) {
+          document.querySelector(".tabs").innerHTML = "";
+          renderVault();
+        } else {
+          renderHome({ inPlaceIntro: false });
+        }
+      }
+    } catch {
+      window.restoringSession = false;
+      if (window.pos) window.pos.restoring = false;
+      document.querySelector(".restore-note")?.remove();
+    }
+  };
+  run();
+}
+
+const initialRoute = resolveInitialRoute();
+window.go(initialRoute, false, { replace: true });
+if (readSavedWallet()) tryRestoreSavedSession();

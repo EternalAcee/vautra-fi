@@ -49,6 +49,19 @@ function units(s) {
   return amount;
 }
 function format(n) {
+  const neg = n < 0n;
+  const abs = neg ? -n : n;
+  const whole = abs / scale;
+  const fracRaw = String(abs % scale).padStart(7, "0");
+  const sign = neg ? "-" : "";
+  if (abs === 0n) return "0.00";
+  if (whole === 0n) {
+    const trimmed = fracRaw.slice(0, 4).replace(/0+$/, "");
+    return sign + "0." + (trimmed || "00");
+  }
+  return sign + whole.toLocaleString("en-US") + "." + fracRaw.slice(0, 2);
+}
+function formatExact(n) {
   return (
     n / scale +
     "." +
@@ -364,7 +377,7 @@ async function loadWallet(wallet, status) {
   return result;
 }
 async function transact(kind, amount, status = () => {}) {
-  const s = session;
+  let s = session;
   if (!s || busy)
     throw Error("Reconnect xBull or wait for the active transaction.");
   if (
@@ -376,6 +389,12 @@ async function transact(kind, amount, status = () => {}) {
   busy = true;
   let hash;
   try {
+    if (!s.keys || !s.engine) {
+      await loadWallet(s.wallet, status);
+      s = session;
+      if (!s?.keys || !s?.engine)
+        throw Error("Reconnect xBull to continue.");
+    }
     const { address, keys } = s;
     await s.wallet.checkWallet(address);
     const before = await sync(s);
@@ -641,15 +660,61 @@ async function fundTestnet(status = () => {}) {
     busy = false;
   }
 }
+async function syncPublicOnly(address) {
+  const [balance, raw] = await Promise.all([
+    publicBalance(address),
+    client.simulate(ids.vault, "position", [new Address(address).toScVal()]),
+  ]);
+  const { deposited, debt } = scValToNative(raw);
+  return {
+    address,
+    public: balance.value,
+    xlm: balance.xlm,
+    hasTrustline: balance.hasTrustline,
+    deposited,
+    debt,
+    need: balance.need,
+    private: deposited,
+    registered: deposited > 0n || debt > 0n,
+    partial: true,
+  };
+}
+async function restoreSession(address, { interactive = false, status = () => {} } = {}) {
+  if (!address || busy) return null;
+  if (!interactive) {
+    // Immediate non-intrusive read-only restore on reload (never pops up iOS dialog unexpectedly).
+    const snapshot = await syncPublicOnly(address);
+    session = {
+      address,
+      keys: null,
+      engine: null,
+      wallet: createXBullWallet(address),
+      partial: true,
+    };
+    return snapshot;
+  }
+  busy = true;
+  try {
+    const wallet = createXBullWallet(address);
+    return await loadWallet(wallet, status);
+  } finally {
+    busy = false;
+  }
+}
 window.gate = Object.freeze({
   connect,
+  restoreSession,
   format,
+  formatExact,
   units,
   transact,
   fundTestnet,
   disconnect() {
     const prev = session;
     session = null;
+    try {
+      localStorage.removeItem("vautra_last_wallet");
+    } catch {}
     Promise.resolve(prev?.wallet?.disconnect?.()).catch(() => {});
   },
 });
