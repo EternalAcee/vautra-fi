@@ -97,6 +97,7 @@ body .nav svg {
   border: 0;
   font-size: 21px;
 }
+html,
 body {
   background-color: #090909 !important;
   color: #fff !important;
@@ -845,11 +846,44 @@ header {
   top: 0;
   width: 100%;
   height: min(61svh, 610px);
-  background:
-    linear-gradient(#270a0280, #7a1b0040 55%, #100e0d 100%),
-    url(../assets/vautra-clouds.png) center 33% / cover;
+  pointer-events: none;
+  border: 0;
+  background-color: #090909;
+  background-image:
+    linear-gradient(
+      to bottom,
+      rgba(9, 9, 9, 0.3) 0%,
+      rgba(9, 9, 9, 0) 24%,
+      rgba(9, 9, 9, 0.08) 40%,
+      rgba(9, 9, 9, 0.28) 54%,
+      rgba(9, 9, 9, 0.56) 68%,
+      rgba(9, 9, 9, 0.82) 82%,
+      rgba(9, 9, 9, 0.96) 93%,
+      #090909 100%
+    ),
+    url(../assets/vautra-clouds.png);
+  background-position: center, center 33%;
+  background-size: cover;
+  background-repeat: no-repeat;
   filter: saturate(0.78) brightness(0.82);
-  mask-image: linear-gradient(black 50%, transparent);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 40%,
+    rgba(0, 0, 0, 0.68) 60%,
+    rgba(0, 0, 0, 0.3) 78%,
+    rgba(0, 0, 0, 0.06) 91%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 40%,
+    rgba(0, 0, 0, 0.68) 60%,
+    rgba(0, 0, 0, 0.3) 78%,
+    rgba(0, 0, 0, 0.06) 91%,
+    transparent 100%
+  );
 }
 @media (min-width: 721px) and (max-width: 1160px) {
   .sky {
@@ -1003,7 +1037,16 @@ svg {
 .dash .sky {
   height: 370px;
   background-image:
-    linear-gradient(#210b05aa, #36160755, #100e0d),
+    linear-gradient(
+      to bottom,
+      rgba(9, 9, 9, 0.36) 0%,
+      rgba(9, 9, 9, 0) 24%,
+      rgba(9, 9, 9, 0.1) 42%,
+      rgba(9, 9, 9, 0.34) 58%,
+      rgba(9, 9, 9, 0.64) 72%,
+      rgba(9, 9, 9, 0.88) 86%,
+      #090909 100%
+    ),
     url(../assets/stellar-ridge.png);
 }
 .pill {
@@ -1620,26 +1663,50 @@ body:not(.introSky) .seal:after {
   }
 }
 body.variant1 {
+  --onboarding-dark: #090909;
   isolation: isolate;
-  background: radial-gradient(
-    ellipse 68% 36svh at 50% 22svh,
-    #52210e,
-    #21120c 62%,
-    #090909 100%
-  ) !important;
+  background: var(--onboarding-dark) !important;
 }
 body.variant1 .sky {
   height: 50svh;
-  background:
-    linear-gradient(#190a0470, transparent 42%, #10080544 74%, #090909 100%),
-    url(../assets/sunset-hills.png) center 56%/100% 168% no-repeat;
+  border: 0;
+  pointer-events: none;
+  background-color: var(--onboarding-dark);
+  background-image:
+    linear-gradient(
+      to bottom,
+      rgba(9, 9, 9, 0.32) 0%,
+      rgba(9, 9, 9, 0) 24%,
+      rgba(9, 9, 9, 0.06) 38%,
+      rgba(9, 9, 9, 0.22) 50%,
+      rgba(9, 9, 9, 0.44) 62%,
+      rgba(9, 9, 9, 0.68) 74%,
+      rgba(9, 9, 9, 0.88) 85%,
+      rgba(9, 9, 9, 0.97) 93%,
+      var(--onboarding-dark) 100%
+    ),
+    url(../assets/sunset-hills.png);
+  background-position: center, center 56%;
+  background-size: auto, 100% 168%;
+  background-repeat: no-repeat;
+  filter: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 42%,
+    rgba(0, 0, 0, 0.72) 60%,
+    rgba(0, 0, 0, 0.34) 78%,
+    rgba(0, 0, 0, 0.08) 91%,
+    transparent 100%
+  );
   mask-image: linear-gradient(
-    black 36%,
-    #000f 50%,
-    #000c 63%,
-    #0006 77%,
-    #0001 92%,
-    transparent
+    to bottom,
+    #000 0%,
+    #000 42%,
+    rgba(0, 0, 0, 0.72) 60%,
+    rgba(0, 0, 0, 0.34) 78%,
+    rgba(0, 0, 0, 0.08) 91%,
+    transparent 100%
   );
 }
 body.variant1 .sky:after {
@@ -1659,9 +1726,7 @@ body.variant1 .intro .art {
 }
 @media (max-aspect-ratio: 6/5) {
   body.variant1 .sky {
-    background:
-      linear-gradient(#18090355, transparent 51%, #090909 100%),
-      url(../assets/sunset-hills.png) center 57%/100% max(100%, 100vw) no-repeat;
-    mask-image: linear-gradient(black 52%, #000e 65%, #0007 80%, transparent);
+    background-position: center, center 57%;
+    background-size: auto, 100% max(100%, 100vw);
   }
 }

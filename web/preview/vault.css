@@ -97,9 +97,15 @@ body .nav svg {
   border: 0;
   font-size: 21px;
 }
+html,
 body {
-  background-color: #090909 !important;
+  --vault-dark: #090909;
+  background-color: var(--vault-dark) !important;
   color: #fff !important;
+}
+body {
+  position: relative;
+  isolation: isolate;
 }
 body *:not(svg):not(path) {
   letter-spacing: normal !important;
@@ -654,9 +660,43 @@ body:before {
   inset: 0 0 auto;
   height: 490px;
   z-index: -1;
-  background:
-    linear-gradient(#180903a3, #18090344 30%, #100e0d 99%),
-    url(../assets/stellar-ridge.png) center 34% / cover;
+  pointer-events: none;
+  border: 0;
+  background-color: transparent;
+  background-image:
+    linear-gradient(
+      to bottom,
+      rgba(9, 9, 9, 0.35) 0%,
+      rgba(9, 9, 9, 0) 26%,
+      rgba(9, 9, 9, 0) 44%,
+      rgba(9, 9, 9, 0.22) 58%,
+      rgba(9, 9, 9, 0.5) 71%,
+      rgba(9, 9, 9, 0.78) 83%,
+      rgba(9, 9, 9, 0.94) 92%,
+      var(--vault-dark) 100%
+    ),
+    url(../assets/stellar-ridge.png);
+  background-position: center, center 34%;
+  background-size: cover;
+  background-repeat: no-repeat;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 48%,
+    rgba(0, 0, 0, 0.72) 66%,
+    rgba(0, 0, 0, 0.32) 82%,
+    rgba(0, 0, 0, 0.06) 93%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 48%,
+    rgba(0, 0, 0, 0.72) 66%,
+    rgba(0, 0, 0, 0.32) 82%,
+    rgba(0, 0, 0, 0.06) 93%,
+    transparent 100%
+  );
 }
 header,
 nav,
@@ -1172,14 +1212,18 @@ html {
   body:before {
     background-image:
       linear-gradient(
-        180deg,
-        #100e0d66,
-        transparent 28%,
-        #100e0d15 44%,
-        #100e0deb 90%,
-        #100e0d
+        to bottom,
+        rgba(9, 9, 9, 0.3) 0%,
+        rgba(9, 9, 9, 0) 26%,
+        rgba(9, 9, 9, 0) 44%,
+        rgba(9, 9, 9, 0.22) 58%,
+        rgba(9, 9, 9, 0.5) 71%,
+        rgba(9, 9, 9, 0.78) 83%,
+        rgba(9, 9, 9, 0.94) 92%,
+        var(--vault-dark) 100%
       ),
-      linear-gradient(90deg, #100e0d55, transparent 65%),
+      linear-gradient(90deg, rgba(9, 9, 9, 0.3), transparent 65%),
       url(../assets/stellar-ridge.png);
+    background-position: center, center, center 34%;
   }
 }
