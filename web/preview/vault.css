@@ -99,7 +99,7 @@ body .nav svg {
 }
 html,
 body {
-  --vault-dark: #090909;
+  --vault-dark: #0d0c0c;
   background-color: var(--vault-dark) !important;
   color: #fff !important;
 }
@@ -666,10 +666,10 @@ body:before {
       #180903a3 0%,
       #18090344 30%,
       transparent 48%,
-      rgba(9, 9, 9, 0.25) 66%,
-      rgba(9, 9, 9, 0.65) 82%,
-      rgba(9, 9, 9, 0.92) 93%,
-      #090909 100%
+      rgba(13, 12, 12, 0.25) 66%,
+      rgba(13, 12, 12, 0.65) 82%,
+      rgba(13, 12, 12, 0.92) 93%,
+      #0d0c0c 100%
     ),
     url(../assets/stellar-ridge.png) center 34% / cover no-repeat;
 }
@@ -1191,10 +1191,10 @@ html {
         #100e0d66 0%,
         transparent 28%,
         transparent 50%,
-        rgba(9, 9, 9, 0.25) 66%,
-        rgba(9, 9, 9, 0.65) 82%,
-        rgba(9, 9, 9, 0.92) 93%,
-        #090909 100%
+        rgba(13, 12, 12, 0.25) 66%,
+        rgba(13, 12, 12, 0.65) 82%,
+        rgba(13, 12, 12, 0.92) 93%,
+        #0d0c0c 100%
       ),
       linear-gradient(90deg, #100e0d55, transparent 65%),
       url(../assets/stellar-ridge.png);

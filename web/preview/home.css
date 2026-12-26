@@ -99,7 +99,7 @@ body .nav svg {
 }
 html,
 body {
-  background-color: #090909 !important;
+  background-color: #0d0c0c !important;
   color: #fff !important;
 }
 body *:not(svg):not(path) {
@@ -851,9 +851,9 @@ header {
       to bottom,
       transparent 0%,
       transparent 50%,
-      rgba(9, 9, 9, 0.3) 68%,
-      rgba(9, 9, 9, 0.72) 85%,
-      #090909 100%
+      rgba(13, 12, 12, 0.3) 68%,
+      rgba(13, 12, 12, 0.72) 85%,
+      #0d0c0c 100%
     ),
     url(../assets/vautra-clouds.png) center 33% / cover;
   filter: saturate(0.78) brightness(0.82);
@@ -1016,9 +1016,9 @@ svg {
       #210b05aa 0%,
       #36160755 38%,
       transparent 52%,
-      rgba(9, 9, 9, 0.35) 70%,
-      rgba(9, 9, 9, 0.78) 86%,
-      #090909 100%
+      rgba(13, 12, 12, 0.35) 70%,
+      rgba(13, 12, 12, 0.78) 86%,
+      #0d0c0c 100%
     ),
     url(../assets/stellar-ridge.png);
 }
@@ -1636,7 +1636,7 @@ body:not(.introSky) .seal:after {
   }
 }
 body.variant1 {
-  --onboarding-dark: #090909;
+  --onboarding-dark: #0d0c0c;
   isolation: isolate;
   background: var(--onboarding-dark) !important;
 }
@@ -1648,10 +1648,10 @@ body.variant1 .sky {
       #190a0470 0%,
       transparent 42%,
       transparent 52%,
-      rgba(9, 9, 9, 0.25) 68%,
-      rgba(9, 9, 9, 0.65) 83%,
-      rgba(9, 9, 9, 0.92) 93%,
-      #090909 100%
+      rgba(13, 12, 12, 0.25) 68%,
+      rgba(13, 12, 12, 0.65) 83%,
+      rgba(13, 12, 12, 0.92) 93%,
+      #0d0c0c 100%
     ),
     url(../assets/sunset-hills.png) center 56%/100% 168% no-repeat;
   filter: none;
