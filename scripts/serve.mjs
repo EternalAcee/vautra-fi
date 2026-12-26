@@ -29,7 +29,7 @@ http
       const data = await readFile(file);
       res.writeHead(200, {
         "Content-Type": types[extname(file)],
-        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
         "Cross-Origin-Embedder-Policy": "require-corp",
         "Cache-Control": "no-cache",
         "X-Content-Type-Options": "nosniff",

@@ -15,10 +15,6 @@ setUltraHonkBackendLoader(async () => {
   };
 });
 export async function prove(name, inputs, key) {
-  if (!crossOriginIsolated)
-    throw Error(
-      "Open this page directly in a current browser to enable local proofs.",
-    );
   const artifact = name === "register" ? register : withdraw;
   if (
     !Buffer.from(key).equals(Buffer.from(name === "register" ? regKey : outKey))
