@@ -1,5 +1,6 @@
 import { renderHome } from "./home2.js";
 import { renderVault } from "./vault1.js";
+import { renderYield } from "./yield.js";
 import { motion } from "./motion.js";
 
 const backIcon =
@@ -219,6 +220,7 @@ function setHash(route, replace = false) {
   }
 }
 
+let returnToYield = false;
 window.go = function (route, returning = false, opts = {}) {
   const { fromHistory = false, replace = false } = opts;
   let next = normalizeRoute(route) || "Home";
@@ -243,6 +245,7 @@ window.go = function (route, returning = false, opts = {}) {
   }
 
   const prevRoute = window.route;
+  returnToYield = next === "wallet" && prevRoute === "Yield-guest";
   const wasIntro = INTRO_ROUTES.includes(prevRoute);
   const nextIntro = INTRO_ROUTES.includes(next);
   window.focusVault = returning || !VAULT_ROUTES.includes(prevRoute);
@@ -251,10 +254,17 @@ window.go = function (route, returning = false, opts = {}) {
   if (!fromHistory) setHash(next, replace);
 
   const inVault = VAULT_ROUTES.includes(next);
-  document.getElementById("homeStyle").media = inVault ? "not all" : "all";
-  document.getElementById("vaultStyle").media = inVault ? "all" : "not all";
+  const inYield = next === "Yield" || next === "Yield-guest";
+  document.getElementById("homeStyle").media = inVault || inYield ? "not all" : "all";
+  document.getElementById("vaultStyle").media = inVault || inYield ? "all" : "not all";
 
-  if (inVault) {
+  if (inYield) {
+    document.body.onclick = null;
+    document.body.className = "yieldView";
+    document.body.innerHTML = vaultHTML;
+    window.scrollTo(0, 0);
+    renderYield();
+  } else if (inVault) {
     document.body.onclick = null;
     document.body.className = "";
     const keepDom =
@@ -314,7 +324,7 @@ window.connect = async function (status) {
     logs: loadLogs(account.address),
     restoring: false,
   };
-  window.go("Home", false, { replace: true });
+  window.go(returnToYield ? "Yield" : "Home", false, { replace: true });
   // Only pop up the funding dialog automatically if the wallet lacks test XLM or USDC.
   if (needsFunding(window.pos)) {
     window.fundsBox({ showFunding: true });
@@ -475,7 +485,9 @@ function tryRestoreSavedSession() {
         window.pos.restoring = false;
         window.restoringSession = false;
         // Re-render current route seamlessly without jumping or flashing.
-        if (VAULT_ROUTES.includes(window.route)) {
+        if (window.route === "Yield") {
+          renderYield();
+        } else if (VAULT_ROUTES.includes(window.route)) {
           document.querySelector(".tabs").innerHTML = "";
           renderVault();
         } else {

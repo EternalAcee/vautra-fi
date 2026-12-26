@@ -1415,6 +1415,18 @@ body #home .field {
 .yield-link:hover {
   text-decoration: underline;
 }
+.yieldView .pair > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.yieldView .yield-link-wrap {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .yieldView .pair.precise strong {
+    font-size: clamp(13px, 4vw, 18px) !important;
+  }
+}
 .hint:empty {
   display: none;
 }

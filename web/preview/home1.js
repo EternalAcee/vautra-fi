@@ -109,9 +109,8 @@ export function draw(opts = {}) {
     guest = route.includes("guest"),
     page = route.split("-")[0],
     isHome = page === "Home",
-    isYield = page === "Yield",
     isActivity = page === "Activity",
-    isDash = isHome || isYield || isActivity;
+    isDash = isHome || isActivity;
   const suffix = guest ? "-guest" : "";
   const vault = "#Deposit";
 
@@ -143,7 +142,7 @@ export function draw(opts = {}) {
     "</div>";
 
   let html = "<div class=sky></div><header>";
-  if (isYield || isActivity) {
+  if (isActivity) {
     html +=
       '<a class="backbtn" href="#Home' +
       suffix +
@@ -217,13 +216,6 @@ export function draw(opts = {}) {
         (guest
           ? "Connect your wallet to see your activity."
           : "Your deposits, loans, repayments and withdrawals will appear here.") +
-        "</article>";
-    } else if (isYield) {
-      html +=
-        '<div class="summary sub-summary"><h1>Yield</h1></div>' +
-        '<article class="yield-placeholder">' +
-        "<h2>Yield is coming soon.</h2>" +
-        "<p>Supply and earn returns directly from your Vautra balance once Blend integration launches.</p>" +
         "</article>";
     } else {
       const restoring = window.restoringSession

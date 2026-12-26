@@ -27,6 +27,7 @@ import {
 } from "stellar-confidential-token-sdk";
 import ids from "../testnet/deployment.json" with { type: "json" };
 import { prove } from "./proof.js";
+import { blendPosition, submitBlend } from "./blend.js";
 
 const networkPassphrase = Networks.TESTNET;
 const usdc = new Asset(
@@ -701,7 +702,47 @@ async function restoreSession(address, { interactive = false, status = () => {} 
     busy = false;
   }
 }
+async function readYield(address) {
+  const [position, balance] = await Promise.all([
+    blendPosition(client, ids.underlying, address),
+    publicBalance(address),
+  ]);
+  return { ...position, wallet: balance.value, xlm: balance.xlm, hasTrustline: balance.hasTrustline };
+}
+
+async function transactYield(address, kind, amount, all, status) {
+  const s = session;
+  if (!s || s.address !== address || busy)
+    throw Error("Reconnect xBull or wait for the active transaction.");
+  if (!["Deposit", "Withdraw"].includes(kind) || typeof amount !== "bigint" || amount <= 0n)
+    throw Error("Enter a valid USDC amount.");
+  busy = true;
+  try {
+    const withdraw = kind === "Withdraw";
+    const position = await readYield(address);
+    if (!position.hasTrustline) throw Error("Add the testnet USDC trustline in xBull.");
+    if (withdraw) {
+      if (!position.total || (!all && amount > position.total))
+        throw Error("Check your current Blend balance.");
+    } else {
+      const vault = await client.simulate(ids.vault, "position", [new Address(address).toScVal()]);
+      const { debt } = scValToNative(vault);
+      if (!position.enabled || position.deposited === null || amount > position.wallet ||
+          amount + position.deposited > debt)
+        throw Error("Check your wallet balance and remaining borrowed USDC.");
+    }
+    return await submitBlend({
+      client, asset: ids.underlying, owner: address, wallet: s.wallet,
+      current: () => session === s, amount, withdraw, all, status,
+    });
+  } finally {
+    busy = false;
+  }
+}
+
 window.gate = Object.freeze({
+  readYield,
+  transactYield,
   connect,
   restoreSession,
   format,
