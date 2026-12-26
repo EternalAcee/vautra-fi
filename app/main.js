@@ -64,6 +64,109 @@ function decodeSignature(raw) {
   if (/^[a-f0-9]{128}$/i.test(value)) return Buffer.from(value, "hex");
   return Buffer.from(value, "base64");
 }
+function hasNativeXBull() {
+  return Boolean(
+    typeof window !== "undefined" &&
+      (window?.webkit?.messageHandlers?.cordova_iab || window.xBullSDK),
+  );
+}
+function ensureTapStyle() {
+  if (typeof document === "undefined" || document.getElementById("xbullTapStyle"))
+    return;
+  const s = document.createElement("style");
+  s.id = "xbullTapStyle";
+  s.textContent =
+    "#xbullTapBox{width:min(92vw,420px);margin:auto;padding:28px 24px;border:none;border-radius:22px;background:#131211;color:#fff;box-shadow:0 24px 64px rgba(0,0,0,.78);text-align:center;font-family:Helvetica Neue,Helvetica,Arial,sans-serif}" +
+    "#xbullTapBox::backdrop{background:#000b;backdrop-filter:blur(4px)}" +
+    "#xbullTapBox h3{margin:0 0 10px;font-size:20px;font-weight:600;color:#fff}" +
+    "#xbullTapBox p{margin:0 0 22px;font-size:14px;line-height:1.45;color:#b5aba2}" +
+    "#xbullTapBox .tap-go{display:block;width:100%;padding:14px 18px;border:none;border-radius:32px;background:#ff8433;color:#190d06;font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;margin-bottom:10px}" +
+    "#xbullTapBox .tap-go:disabled{opacity:.6;cursor:wait}" +
+    "#xbullTapBox .tap-cancel{display:block;width:100%;padding:12px 18px;border:1px solid rgba(255,255,255,.14);border-radius:32px;background:transparent;color:#ff924e;font-size:13px;font-weight:600;cursor:pointer}";
+  document.head.append(s);
+}
+// iOS Safari blocks window.open() after any await (connect, RPC, or ZK proving).
+// For web-popup xBull on mobile/browsers without the extension, trigger every
+// signing popup synchronously from a fresh user tap.
+function runInXBullPopup({ title, body, button, start, cancelMessage }) {
+  if (hasNativeXBull() || typeof document === "undefined") {
+    return start();
+  }
+  ensureTapStyle();
+  document.getElementById("xbullTapBox")?.remove();
+  return new Promise((resolve, reject) => {
+    const d = document.createElement("dialog");
+    d.id = "xbullTapBox";
+    d.innerHTML =
+      "<h3></h3><p></p>" +
+      '<button type="button" class="tap-go"></button>' +
+      '<button type="button" class="tap-cancel">Cancel</button>';
+    d.querySelector("h3").textContent = title;
+    d.querySelector("p").textContent = body;
+    const goBtn = d.querySelector(".tap-go");
+    const cancelBtn = d.querySelector(".tap-cancel");
+    goBtn.textContent = button;
+    let activeCleanup;
+    let settled = false;
+    const finish = (fn) => {
+      if (settled) return;
+      settled = true;
+      try {
+        activeCleanup?.();
+      } catch {}
+      d.close();
+      d.remove();
+      fn();
+    };
+    cancelBtn.onclick = () =>
+      finish(() => reject(Error(cancelMessage || "Canceled in xBull.")));
+    d.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      finish(() => reject(Error(cancelMessage || "Canceled in xBull.")));
+    });
+    goBtn.onclick = () => {
+      // Must call start() synchronously here so Safari preserves the user gesture!
+      goBtn.disabled = true;
+      goBtn.textContent = "Waiting for xBull…";
+      let started;
+      try {
+        started = start((cleanup) => {
+          activeCleanup = cleanup;
+        });
+      } catch (err) {
+        return finish(() => reject(err));
+      }
+      Promise.resolve(started).then(
+        (res) => finish(() => resolve(res)),
+        (err) => finish(() => reject(err)),
+      );
+    };
+    document.body.append(d);
+    d.showModal();
+  });
+}
+function withPopupCheck(fn) {
+  if (hasNativeXBull() || typeof window === "undefined") return fn();
+  const origOpen = window.open;
+  let blocked = false;
+  window.open = function (...args) {
+    const win = origOpen.apply(this, args);
+    if (!win) blocked = true;
+    return win;
+  };
+  try {
+    const result = fn();
+    if (blocked) {
+      Promise.resolve(result).catch(() => {});
+      throw Error(
+        "Pop-up was blocked by your browser. Tap Allow pop-ups and try again.",
+      );
+    }
+    return result;
+  } finally {
+    window.open = origOpen;
+  }
+}
 function createXBullWallet(address) {
   return {
     address,
@@ -71,30 +174,55 @@ function createXBullWallet(address) {
       if (address !== expected)
         throw Error("xBull account changed. Reconnect your wallet.");
     },
-    async signMessage(message, opts = {}) {
-      const bridge = new xBullWalletConnect();
-      try {
-        const result = await bridge.signMessage(message, {
-          address: opts.address ?? address,
-          networkPassphrase: opts.networkPassphrase ?? networkPassphrase,
-        });
-        return result;
-      } finally {
-        bridge.closeConnections();
-      }
+    signMessage(message, opts = {}) {
+      return runInXBullPopup({
+        title: "Verify your wallet",
+        body: "Tap below to sign the recovery message in xBull and unlock your confidential balance.",
+        button: "Sign in xBull",
+        cancelMessage: "xBull message signature canceled.",
+        start: (onCleanup) => {
+          const bridge = new xBullWalletConnect();
+          onCleanup?.(() => bridge.closeConnections());
+          try {
+            return withPopupCheck(() =>
+              bridge.signMessage(message, {
+                address: opts.address ?? address,
+                networkPassphrase: opts.networkPassphrase ?? networkPassphrase,
+              }),
+            ).finally(() => bridge.closeConnections());
+          } catch (err) {
+            bridge.closeConnections();
+            throw err;
+          }
+        },
+      });
     },
-    async signTransaction(xdr, opts = {}) {
-      const bridge = new xBullWalletConnect();
-      try {
-        const signedTxXdr = await bridge.sign({
-          xdr,
-          publicKey: opts.address ?? address,
-          network: opts.networkPassphrase ?? networkPassphrase,
-        });
-        return { signedTxXdr };
-      } finally {
-        bridge.closeConnections();
-      }
+    signTransaction(xdr, opts = {}) {
+      const label = opts.label || "transaction";
+      return runInXBullPopup({
+        title: "Approve " + label,
+        body: "Tap below to open xBull and approve this Stellar Testnet transaction.",
+        button: "Approve in xBull",
+        cancelMessage: "Transaction canceled in xBull.",
+        start: (onCleanup) => {
+          const bridge = new xBullWalletConnect();
+          onCleanup?.(() => bridge.closeConnections());
+          try {
+            return withPopupCheck(() =>
+              bridge.sign({
+                xdr,
+                publicKey: opts.address ?? address,
+                network: opts.networkPassphrase ?? networkPassphrase,
+              }),
+            )
+              .then((signedTxXdr) => ({ signedTxXdr }))
+              .finally(() => bridge.closeConnections());
+          } catch (err) {
+            bridge.closeConnections();
+            throw err;
+          }
+        },
+      });
     },
     disconnect() {},
   };
@@ -163,7 +291,7 @@ async function sync(s) {
 async function openWallet() {
   const bridge = new xBullWalletConnect();
   try {
-    const address = await bridge.connect();
+    const address = await withPopupCheck(() => bridge.connect());
     if (!address) throw Error("Connection declined in xBull.");
     return createXBullWallet(address);
   } catch (error) {
@@ -273,6 +401,12 @@ async function transact(kind, amount, status = () => {}) {
         const { signedTxXdr, error } = await s.wallet.signTransaction(tx, {
           networkPassphrase,
           address,
+          label: {
+            Deposit: "deposit",
+            Borrow: "borrow",
+            Repay: "repayment",
+            Withdraw: "withdrawal",
+          }[kind],
         });
         if (error || !signedTxXdr)
           throw Error("Transaction declined in xBull.");
@@ -485,6 +619,7 @@ async function fundTestnet(status = () => {}) {
     const { signedTxXdr, error } = await s.wallet.signTransaction(unsignedXdr, {
       networkPassphrase,
       address,
+      label: "funding swap",
     });
     if (error || !signedTxXdr) throw Error("Funding canceled in xBull.");
     const signed = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
