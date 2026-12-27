@@ -3,89 +3,114 @@ import { draw } from "./home1.js";
 const money = (x) => window.formatClean(x),
   unit = (x) => money(x) + " USDC";
 
-const PRICE_CACHE_KEY = "vautra_prices_v1";
-const DEFAULT_PRICES = {
-  USDC: 1,
-  XLM: 0.28,
-  BTC: 95000,
-  ETH: 3300,
-  SOL: 190,
-};
+const PRICE_CACHE_KEY = "vautra_wallet_prices_v2";
+const PRICE_TTL = 5 * 60 * 1000;
+let pendingPrices;
+let walletTimer;
 
-function readCachedPrices() {
+function validPrices(prices) {
+  return [prices?.USDC, prices?.XLM].every((p) => Number.isFinite(p) && p > 0);
+}
+
+function cachedPrices() {
   try {
-    const raw = JSON.parse(sessionStorage.getItem(PRICE_CACHE_KEY) || "null");
-    if (raw?.ts && Date.now() - raw.ts < 5 * 60 * 1000 && raw.prices)
-      return raw.prices;
+    const entry = JSON.parse(sessionStorage.getItem(PRICE_CACHE_KEY));
+    if (validPrices(entry?.prices) && Date.now() - entry.ts < PRICE_TTL)
+      return entry.prices;
   } catch {}
   return null;
 }
 
-function formatPrice(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  if (value < 1) return "$" + value.toFixed(4).replace(/0+$/, "").replace(/\.$/, ".00");
-  if (value >= 1000)
-    return (
-      "$" +
-      value.toLocaleString("en-US", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })
-    );
-  return "$" + value.toFixed(2);
+async function fetchPrices() {
+  const response = await fetch(
+    "https://api.coingecko.com/api/v3/simple/price?ids=usd-coin%2Cstellar&vs_currencies=usd",
+    { signal: AbortSignal.timeout(12000) },
+  );
+  if (!response.ok) throw Error("Prices unavailable");
+  const data = await response.json();
+  const prices = { USDC: data["usd-coin"]?.usd, XLM: data.stellar?.usd };
+  if (!validPrices(prices)) throw Error("Invalid prices");
+  try {
+    sessionStorage.setItem(PRICE_CACHE_KEY, JSON.stringify({ ts: Date.now(), prices }));
+  } catch {}
+  return prices;
 }
 
-let priceFetchStarted = false;
-function paintPrices(prices, guest, masked, walletBalance) {
-  document.querySelectorAll(".asset .price").forEach((el) => {
-    const sym = el.getAttribute("data-coin");
-    const priceText = formatPrice(prices[sym] ?? DEFAULT_PRICES[sym]);
-    if (sym === "USDC" && !guest) {
-      el.innerHTML =
-        priceText +
-        "<small>" +
-        (masked ? "••••" : unit(walletBalance)) +
-        "</small>";
-    } else {
-      el.textContent = priceText;
-    }
-  });
+// Keep the full Stellar amounts and quote precision until the final cent.
+const tokenScale = 10_000_000n;
+const quoteScale = 1_000_000_000_000n;
+function holdingValue(amount, price) {
+  return amount * BigInt(price.toFixed(12).replace(".", ""));
 }
 
-function ensureLivePrices(cb) {
-  const cached = readCachedPrices();
-  if (cached) {
-    cb(cached);
+function dollars(value) {
+  if (value === null) return "—";
+  const scale = tokenScale * quoteScale;
+  const cents = (value * 100n + scale / 2n) / scale;
+  return "$" + (cents / 100n).toLocaleString("en-US") + "." +
+    String(cents % 100n).padStart(2, "0");
+}
+
+function quantity(amount) {
+  const whole = (amount / tokenScale).toLocaleString("en-US");
+  const fraction = String(amount % tokenScale).padStart(7, "0").replace(/0+$/, "");
+  return fraction ? whole + "." + fraction : whole;
+}
+
+function showWallet(card, account, masked) {
+  const total = document.querySelector(".summary h1");
+  const rows = ["USDC", "XLM"].map((symbol) => ({
+    symbol,
+    element: card.querySelector('[data-coin="' + symbol + '"]'),
+  }));
+  if (masked) {
+    total.textContent = "••••";
+    for (const { element } of rows) element.textContent = "••••";
     return;
   }
-  cb(DEFAULT_PRICES);
-  if (priceFetchStarted) return;
-  priceFetchStarted = true;
-  fetch(
-    "https://api.coingecko.com/api/v3/simple/price?ids=stellar,bitcoin,ethereum,solana&vs_currencies=usd",
-  )
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      if (!data) return;
-      const prices = {
-        USDC: 1,
-        XLM: data.stellar?.usd ?? DEFAULT_PRICES.XLM,
-        BTC: data.bitcoin?.usd ?? DEFAULT_PRICES.BTC,
-        ETH: data.ethereum?.usd ?? DEFAULT_PRICES.ETH,
-        SOL: data.solana?.usd ?? DEFAULT_PRICES.SOL,
-      };
-      try {
-        sessionStorage.setItem(
-          PRICE_CACHE_KEY,
-          JSON.stringify({ ts: Date.now(), prices }),
-        );
-      } catch {}
-      cb(prices);
-    })
-    .catch(() => {})
-    .finally(() => {
-      priceFetchStarted = false;
-    });
+
+  let prices = cachedPrices();
+  let balances = { USDC: account.wallet, XLM: account.xlm ?? 0n };
+  function paint() {
+    let sum = 0n;
+    for (const { symbol, element } of rows) {
+      const amount = balances[symbol];
+      const value = prices ? holdingValue(amount, prices[symbol]) : amount === 0n ? 0n : null;
+      sum = sum === null || value === null ? null : sum + value;
+      const detail = document.createElement("small");
+      detail.textContent = quantity(amount) + " " + symbol;
+      element.replaceChildren(dollars(value), detail);
+    }
+    total.textContent = dollars(sum);
+  }
+
+  let revision = 0;
+  function refresh() {
+    if (!card.isConnected) return;
+    const current = ++revision;
+    walletTimer = setTimeout(refresh, 60000);
+    if (!cachedPrices()) {
+      pendingPrices ??= fetchPrices().finally(() => { pendingPrices = null; });
+      pendingPrices.catch(() => null).then((rates) => {
+        if (!card.isConnected) return;
+        prices = rates;
+        paint();
+      });
+    }
+    window.gate.readWalletBalances(account.address).then(({ value, xlm }) => {
+      if (!card.isConnected || current !== revision) return;
+      balances = { USDC: value, XLM: xlm };
+      paint();
+    }).catch(() => {}); // Keep the last wallet snapshot during a network outage.
+  }
+
+  card.addEventListener("wallet-funded", () => {
+    ++revision;
+    balances = { USDC: account.wallet, XLM: account.xlm };
+    paint();
+  });
+  paint();
+  refresh();
 }
 
 export function renderHome(opts = {}) {
@@ -95,14 +120,13 @@ export function renderHome(opts = {}) {
   let masked = false;
 
   function sync() {
+    clearTimeout(walletTimer);
     const q = (x) => document.querySelector(x),
       all = (x) => [...document.querySelectorAll(x)];
     const show = (x) => (guest ? "—" : masked ? "••••" : "$" + money(x));
-    const cap = q(".cap span");
-    if (cap) {
-      cap.textContent = "Price";
-      const summaryVal = q(".summary h1");
-      if (summaryVal) summaryVal.textContent = show(s.wallet);
+    const card = q(".assets-card");
+    if (card) {
+      if (!guest && !s.restoring) showWallet(card, s, masked);
       const featVal = q(".feature div:nth-child(3)");
       if (featVal)
         featVal.innerHTML =
@@ -110,9 +134,6 @@ export function renderHome(opts = {}) {
       all(".actions a").forEach((el, j) => {
         el.href = guest ? "#wallet" : "#" + ["Deposit", "Borrow", "Withdraw"][j];
       });
-      ensureLivePrices((prices) =>
-        paintPrices(prices, guest, masked, s.wallet),
-      );
     }
 
     if (window.route === "Activity" && s.logs.length) {

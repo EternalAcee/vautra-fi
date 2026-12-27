@@ -418,13 +418,7 @@ window.fundsBox = function (opts = {}) {
         paintBalances();
         statusEl.className = "funds-status ok";
         statusEl.textContent = "Testnet XLM & USDC funded.";
-        const balanceEl = document.querySelector(".summary h1");
-        if (balanceEl)
-          balanceEl.textContent =
-            "$" + window.formatClean(window.pos.wallet);
-        const assetSmall = document.querySelector(".asset .price small");
-        if (assetSmall)
-          assetSmall.textContent = window.formatClean(window.pos.wallet) + " USDC";
+        document.querySelector(".assets-card")?.dispatchEvent(new Event("wallet-funded"));
       } catch (err) {
         statusEl.className = "funds-status err";
         statusEl.textContent = err?.message || "Funding failed. Try again.";

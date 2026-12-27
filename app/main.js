@@ -745,6 +745,7 @@ async function transactYield(address, kind, amount, all, status, pool) {
 }
 
 window.gate = Object.freeze({
+  readWalletBalances: publicBalance,
   readYieldPool: (id) => readBlendPool(id, ids.underlying),
   readYield,
   transactYield,

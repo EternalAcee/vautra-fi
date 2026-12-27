@@ -244,7 +244,7 @@ export function draw(opts = {}) {
         "<div>—<small>Collateral</small></div>" +
         "<b>›</b>" +
         "</a>" +
-        '<article class="assets-card"><div class="row cap">Assets<span>Price</span></div>' +
+        '<article class="assets-card"><div class="row cap">Assets<span>Value</span></div>' +
         [
           ["USDC", "USD Coin"],
           ["XLM", "Stellar"],
