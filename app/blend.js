@@ -1,5 +1,6 @@
 import {
   Address,
+  Asset,
   Contract,
   Keypair,
   Networks,
@@ -8,20 +9,47 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { blendPools } from "../web/preview/blend-pools.js";
 
-// Blend V2 testnet factory CDV6RX4CGPCOKGTBFS52V3LMWQGZN3LCQTXF5RVPOOCG4XVMHXQ4NTF6.
-// This pool lists the vault's Circle USDC. The default TestnetV2 pool uses a different issuer.
-const POOL = "CAPBMXIQTICKWFPWFDJWMAKBXBPJZUKLNONQH3MLPLLBKQ643CYN5PRW";
+const usdcPools = blendPools
+  .filter((p) => p.symbol === "USDC")
+  .map((p) => p.id);
 const WASM = "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e";
 const RATE_SCALE = 1_000_000_000_000n;
 const address = (id) => new Address(id).toScVal();
 const symbol = (s) => nativeToScVal(s, { type: "symbol" });
 
+export async function readBlendPool(id, usdc) {
+  const market = blendPools.find((p) => p.id === id);
+  if (!market) throw Error("Unknown Blend pool.");
+  const { PoolV2 } = await import("@blend-capital/blend-sdk");
+  const pool = await PoolV2.load(
+    {
+      rpc: "https://soroban-testnet.stellar.org",
+      passphrase: Networks.TESTNET,
+    },
+    id,
+  );
+  const asset =
+    market.symbol === "XLM"
+      ? Asset.native().contractId(Networks.TESTNET)
+      : usdc;
+  const reserve = pool.reserves.get(asset);
+  if (
+    pool.metadata.wasmHash !== WASM ||
+    pool.metadata.name !== market.name ||
+    !reserve ||
+    !Number.isFinite(reserve.estSupplyApy)
+  )
+    throw Error("Unexpected Blend pool or reserve.");
+  return { apy: reserve.estSupplyApy, supplied: reserve.totalSupplyFloat() };
+}
+
 // The pool returns bTokens, not the principal paid for them. Walk the wallet's
 // supply/withdraw events back to a flat position, then account for partial burns
 // proportionally. Never infer earnings from an incomplete history.
-async function principal(server, asset, owner, shares, ledger) {
-  const key = ["vautra:blend", POOL, asset, owner].join(":");
+async function principal(server, pool, asset, owner, shares, ledger) {
+  const key = ["vautra:blend", pool, asset, owner].join(":");
   if (!shares) {
     try {
       localStorage.removeItem(key);
@@ -56,7 +84,7 @@ async function principal(server, asset, owner, shares, ledger) {
   for (let end = ledger + 1; end > floor && outstanding;) {
     const start = Math.max(floor, end - 9999);
     const { events } = await server.getEvents({
-      filters: [{ type: "contract", contractIds: [POOL], topics }],
+      filters: [{ type: "contract", contractIds: [pool], topics }],
       startLedger: start,
       endLedger: end,
       limit: 1000,
@@ -99,10 +127,10 @@ async function principal(server, asset, owner, shares, ledger) {
   return basis;
 }
 
-export async function blendPosition(client, asset, owner) {
+async function poolPosition(client, pool, asset, owner) {
   const [positions, reserve] = await Promise.all([
-    client.simulateAt(POOL, "get_positions", [address(owner)]),
-    client.simulate(POOL, "get_reserve", [address(asset)]),
+    client.simulateAt(pool, "get_positions", [address(owner)]),
+    client.simulate(pool, "get_reserve", [address(asset)]),
   ]);
   const { config, data, asset: underlying } = scValToNative(reserve);
   if (underlying !== asset || config.decimals !== 7 || data.b_rate <= 0n)
@@ -111,6 +139,7 @@ export async function blendPosition(client, asset, owner) {
   const total = (shares * data.b_rate) / RATE_SCALE;
   const deposited = await principal(
     client.server,
+    pool,
     asset,
     owner,
     shares,
@@ -122,8 +151,30 @@ export async function blendPosition(client, asset, owner) {
   return { total, deposited, earned, shares, enabled: config.enabled };
 }
 
+export async function blendPosition(client, asset, owner, pool = usdcPools[0]) {
+  const index = usdcPools.indexOf(pool);
+  if (index < 0) throw Error("Choose a USDC pool.");
+  // The borrowed balance is shared across pools. Missing history blocks new
+  // deposits, but must never prevent withdrawal from a readable position.
+  const positions = await Promise.allSettled(
+    usdcPools.map((id) => poolPosition(client, id, asset, owner)),
+  );
+  const selected = positions[index];
+  if (selected.status === "rejected") throw selected.reason;
+  let allocated = 0n;
+  for (const entry of positions) {
+    if (entry.status === "rejected" || entry.value.deposited === null) {
+      allocated = null;
+      break;
+    }
+    allocated += entry.value.deposited;
+  }
+  return { ...selected.value, allocated };
+}
+
 export async function submitBlend({
   client,
+  pool = usdcPools[0],
   asset,
   owner,
   wallet,
@@ -133,10 +184,11 @@ export async function submitBlend({
   all,
   status,
 }) {
+  if (!usdcPools.includes(pool)) throw Error("Choose a USDC pool.");
   const server = client.server;
   const [network, instance] = await Promise.all([
     server.getNetwork(),
-    server.getLedgerEntries(new Contract(POOL).getFootprint()),
+    server.getLedgerEntries(new Contract(pool).getFootprint()),
   ]);
   const code = instance.entries[0]?.val
     .contractData()
@@ -200,7 +252,7 @@ export async function submitBlend({
   };
   try {
     const result = await client.invoke(
-      POOL,
+      pool,
       "submit",
       [user, user, user, xdr.ScVal.scvVec([request])],
       signer,

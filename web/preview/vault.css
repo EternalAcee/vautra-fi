@@ -1422,6 +1422,287 @@ body #home .field {
 .yieldView .yield-link-wrap {
   overflow-wrap: anywhere;
 }
+@media (min-width: 801px) {
+  .vault-main #home > .summary-card {
+    align-self: start;
+  }
+}
+
+/* Yield pool selection */
+.yieldView .pick {
+  width: 100%;
+  max-width: 1060px;
+  margin: 0 auto;
+  position: relative;
+}
+.yieldView .choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.yieldView button.market {
+  -webkit-tap-highlight-color: transparent;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  align-items: stretch;
+  min-width: 0;
+  color: white;
+  background: #131211;
+  border-radius: 21px;
+  padding: 18px 20px 19px;
+  box-shadow: inset 0 0 0 1px #ffffff21;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.yieldView .market:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -5px;
+}
+.yieldView .market:hover {
+  filter: none;
+}
+.yieldView .market[aria-pressed="false"]:hover {
+  background: #1a1817;
+  box-shadow: inset 0 0 0 1px #ffffff40;
+}
+.yieldView .market[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px #ff9447;
+}
+.yieldView .pooltop,
+.yieldView .yielding {
+  display: flex;
+  align-items: center;
+}
+.yieldView .pooltop {
+  gap: 10px;
+  line-height: 1.25;
+  min-height: 31px;
+}
+.yieldView .market .coin-sm {
+  flex-shrink: 0;
+  height: 27px;
+  width: 27px;
+  font-size: 15px;
+}
+.yieldView .market .xlm {
+  background: #2c2d30;
+}
+.yieldView .market .xlm svg {
+  width: 22px;
+  height: 22px;
+}
+.yieldView .market .pickstate {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  flex-shrink: 0;
+  background: #402719;
+  border: 1.5px solid #ff9447;
+  color: #ff9c56;
+  border-radius: 50%;
+  visibility: hidden;
+}
+.yieldView .market .pickstate svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.2;
+}
+.yieldView .market[aria-pressed="true"] .pickstate {
+  visibility: visible;
+}
+.yieldView .poolstats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: relative;
+  align-items: center;
+  margin: 17px -9px 0;
+}
+.yieldView .poolstats::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  bottom: 3px;
+  width: 1px;
+  background: #ffffff23;
+  transform: translateX(-50%);
+}
+.yieldView .poolval {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #b8aea5;
+  font-weight: 400 !important;
+}
+.yieldView .poolnum {
+  color: white;
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.yieldView .poolnum .currency {
+  font-size: 14px;
+  margin-left: 1px;
+}
+.yieldView .pager {
+  display: none;
+}
+.yieldView .yielding {
+  margin: 16px 1px 17px;
+  gap: 5px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #e8ded5;
+  text-shadow: 0 1px 4px #150b05;
+}
+.yieldView .yielding b {
+  color: #ff9c56;
+}
+@media (min-width: 801px) and (max-width: 1195px) {
+  .yieldView .choices {
+    gap: 12px;
+  }
+  .yieldView button.market {
+    font-size: 14px;
+    padding: 16px 14px;
+  }
+  .yieldView .pooltop {
+    gap: 7px;
+  }
+  .yieldView .market .coin-sm {
+    width: 22px;
+    height: 22px;
+  }
+  .yieldView .poolnum {
+    font-size: 20px;
+  }
+  .yieldView .poolnum .currency {
+    font-size: 13px;
+    margin: 0;
+  }
+  .yieldView .market .pickstate {
+    width: 21px;
+    height: 21px;
+  }
+}
+@media (min-width: 801px) and (max-width: 970px) {
+  .yieldView .pooltop {
+    gap: 6px;
+  }
+  .yieldView .poolnum {
+    font-size: 17px;
+  }
+  .yieldView .poolval {
+    font-size: 12px;
+  }
+  .yieldView .poolnum .currency {
+    font-size: 12px;
+  }
+}
+@media (max-width: 800px) {
+  .yieldView .choices {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    overscroll-behavior-inline: contain;
+  }
+  .yieldView .choices::-webkit-scrollbar {
+    display: none;
+  }
+  .yieldView button.market {
+    flex: 0 0 100%;
+    scroll-snap-align: center;
+    scroll-snap-stop: always;
+    border-radius: 18px;
+    padding: 14px 17px 16px;
+    font-size: 15px;
+  }
+  .yieldView .pooltop {
+    min-height: 29px;
+  }
+  .yieldView .market .coin-sm {
+    width: 25px;
+    height: 25px;
+    font-size: 14px;
+  }
+  .yieldView .market .pickstate {
+    height: 22px;
+    width: 22px;
+  }
+  .yieldView .poolstats {
+    margin: 14px -7px 0;
+  }
+  .yieldView .poolval {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .yieldView .poolnum {
+    font-size: 18px;
+  }
+  .yieldView .poolnum .currency {
+    font-size: 12px;
+  }
+  .yieldView .pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    margin-top: 0;
+  }
+  .yieldView .pager button {
+    display: grid;
+    place-items: center;
+    height: 32px;
+    width: 20px;
+  }
+  .yieldView .pager button:after {
+    content: "";
+    border-radius: 50%;
+    box-sizing: border-box;
+    border: 1px solid #ffffffb0;
+    width: 7px;
+    height: 7px;
+  }
+  .yieldView .pager button[aria-current="true"]:after {
+    background: white;
+    border-color: white;
+    width: 8px;
+    height: 8px;
+  }
+  .yieldView .yielding {
+    justify-content: center;
+    margin: 0 0 14px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 720px) {
+  .yieldView .pick {
+    width: 96%;
+  }
+}
+@media (max-width: 362px) {
+  .yieldView button.market {
+    font-size: 14px;
+    padding: 14px;
+  }
+  .yieldView .pooltop {
+    gap: 6px;
+  }
+  .yieldView .poolnum {
+    font-size: 17px;
+  }
+}
 @media (max-width: 480px) {
   .yieldView .pair.precise strong {
     font-size: clamp(13px, 4vw, 18px) !important;

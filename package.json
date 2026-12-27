@@ -17,7 +17,13 @@
     "test:design": "node scripts/compare.mjs",
     "build": "npm run prepare && node scripts/build.mjs"
   },
+  "overrides": {
+    "@blend-capital/blend-sdk": {
+      "@stellar/stellar-sdk": "$@stellar/stellar-sdk"
+    }
+  },
   "dependencies": {
+    "@blend-capital/blend-sdk": "3.2.2",
     "@creit.tech/xbull-wallet-connect": "^0.4.0",
     "@stellar/stellar-sdk": "^14.2.0",
     "stellar-confidential-token-sdk": "https://codeload.github.com/brozorec/stellar-confidential-token-sdk/tar.gz/aad17069714713bcb36fa376d0f2a87743e8e2a7"

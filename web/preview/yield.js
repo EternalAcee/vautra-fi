@@ -1,3 +1,5 @@
+import { mountPools } from "./yield-cards.js";
+
 // Reuse the Vault's markup and styles. All balances here are integer stroops.
 const unit = (n) => (n === null ? "—" : window.gate.formatExact(n) + " USDC");
 let refreshTimer;
@@ -9,7 +11,8 @@ export function renderYield() {
   const action = q("#action"),
     input = q("#amount"),
     max = q("#max");
-  const active = () => action.isConnected && window.pos === account;
+  const pools = mountPools(account?.address, selectMarket);
+  const active = () => pools.connected && window.pos === account;
   let position,
     withdraw = false,
     pending = false,
@@ -63,8 +66,8 @@ export function renderYield() {
   function limit() {
     if (!position) return 0n;
     if (withdraw) return position.total;
-    if (position.deposited === null || !position.enabled) return 0n;
-    const remaining = account.debt - position.deposited;
+    if (position.allocated === null || !position.enabled) return 0n;
+    const remaining = account.debt - position.allocated;
     return remaining < 0n
       ? 0n
       : remaining < position.wallet
@@ -87,26 +90,32 @@ export function renderYield() {
     depositTab.disabled = locked;
     withdrawTab.disabled = locked || !position.total;
     input.disabled = max.disabled = locked || !available;
-    action.disabled = pending || (!!position && (!n || n > available));
+    const xlm = pools.selected.symbol === "XLM";
+    action.disabled =
+      pending || (!!account && xlm) || (!!position && (!n || n > available));
     if (!pending)
       action.textContent = !account
         ? "Connect wallet"
-        : !position
-          ? "Retry"
-          : withdraw
-            ? "Withdraw from Blend"
-            : "Deposit to Blend";
+        : xlm
+          ? "Deposit to Blend"
+          : !position
+            ? "Retry"
+            : withdraw
+              ? "Withdraw from Blend"
+              : "Deposit to Blend";
     q("#funds").textContent = withdraw
       ? "Available to withdraw"
       : "Wallet balance";
     q("#limit").textContent = position
       ? unit(withdraw ? position.total : position.wallet)
-      : "—";
-    let message = "";
+      : xlm && account && !account.restoring && window.gate
+        ? unit(account.wallet)
+        : "—";
+    let message = xlm ? "Choose a USDC pool to deposit borrowed USDC." : "";
     if (position && !pending) {
       if (!withdraw && !position.enabled)
         message = "Blend deposits are paused.";
-      else if (!withdraw && position.deposited === null)
+      else if (!withdraw && position.allocated === null)
         message = "Deposit history unavailable. You can still withdraw.";
       else if (!available && !withdraw)
         message = !account.debt
@@ -144,12 +153,33 @@ export function renderYield() {
     input.value = window.gate.formatExact(limit());
     update();
   };
-  selectTab(false);
-  if (!account) {
-    q("#status").textContent =
-      "Connect your wallet to view your Blend position.";
-    action.onclick = () => window.go("wallet");
-    return;
+  function selectMarket() {
+    ++revision;
+    clearTimeout(refreshTimer);
+    position = null;
+    pending = false;
+    notice("");
+    q("#balance").removeAttribute("title");
+    q("#pair").classList.remove("precise");
+    q("#balance").textContent =
+      q("#available").textContent =
+      q("#debt").textContent =
+        "—";
+    selectTab(false);
+    if (!account) {
+      q("#status").textContent =
+        "Connect your wallet to view your Blend position.";
+    } else if (pools.selected.symbol === "XLM") {
+      q("#balance").textContent = "0.00";
+      q("#available").textContent = q("#debt").textContent = "0.00 USDC";
+      q("#status").textContent = "This pool accepts XLM.";
+    } else if (account.restoring) {
+      pending = true;
+      action.textContent = "Loading…";
+      q("#status").textContent = "Restoring wallet…";
+      update();
+      refreshTimer = setTimeout(refresh, 12000);
+    } else refresh();
   }
 
   async function refresh() {
@@ -165,7 +195,10 @@ export function renderYield() {
     try {
       if (!window.gate || account.restoring)
         throw Error("Wallet still loading.");
-      const next = await window.gate.readYield(account.address);
+      const next = await window.gate.readYield(
+        account.address,
+        pools.selected.id,
+      );
       if (!active() || version !== revision) return;
       position = next;
       account.wallet = next.wallet;
@@ -207,7 +240,8 @@ export function renderYield() {
   }
 
   action.onclick = async () => {
-    if (pending) return;
+    if (!account) return window.go("wallet");
+    if (pending || pools.selected.symbol !== "USDC") return;
     if (!position && account.restoring) return window.location.reload();
     if (!position) return refresh();
     const n = amount();
@@ -215,6 +249,7 @@ export function renderYield() {
     clearTimeout(refreshTimer);
     ++revision;
     pending = true;
+    pools.lock(true);
     action.textContent = withdraw ? "Withdrawing…" : "Depositing…";
     update();
     notice("Preparing transaction…");
@@ -225,6 +260,7 @@ export function renderYield() {
         n,
         withdraw && n === position.total,
         notice,
+        pools.selected.id,
       );
       notice(withdraw ? "Withdrawal confirmed" : "Deposit confirmed", hash);
       useMax = false;
@@ -233,6 +269,7 @@ export function renderYield() {
       notice(error.message || "Blend transaction not confirmed.", error.hash);
     } finally {
       if (active()) {
+        pools.lock(false);
         pending = false;
         action.textContent = "Refreshing…";
         position = null;
@@ -240,11 +277,5 @@ export function renderYield() {
       }
     }
   };
-  if (account.restoring) {
-    pending = true;
-    action.textContent = "Loading…";
-    q("#status").textContent = "Restoring wallet…";
-    update();
-    refreshTimer = setTimeout(refresh, 12000);
-  } else refresh();
+  selectMarket();
 }
