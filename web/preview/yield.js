@@ -1,4 +1,5 @@
 import { mountPools } from "./yield-cards.js";
+import { yieldReceipt } from "./blend-pools.js";
 
 // Reuse the Vault's markup and styles. All balances here are integer stroops.
 let refreshTimer;
@@ -59,7 +60,7 @@ export function renderYield() {
       link.className = "yield-link";
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.href = "https://stellar.expert/explorer/testnet/tx/" + hash;
+      link.href = yieldReceipt(hash);
       link.textContent = "View transaction ↗";
       receipt.append(link);
     }
@@ -266,6 +267,7 @@ export function renderYield() {
     action.textContent = withdraw ? "Withdrawing…" : "Depositing…";
     update();
     notice("Preparing transaction…");
+    const pool = pools.selected.id;
     try {
       const hash = await window.gate.transactYield(
         account.address,
@@ -273,8 +275,15 @@ export function renderYield() {
         n,
         withdraw && n === position.total,
         notice,
-        pools.selected.id,
+        pool,
       );
+      if (account.logs && !account.logs.some(entry => entry.hash === hash)) {
+        account.logs.unshift({
+          k: withdraw ? "YieldWithdraw" : "YieldDeposit",
+          pool, v: n, t: Date.now(), hash,
+        });
+        window.saveLogs(account.address, account.logs);
+      }
       notice(withdraw ? "Withdrawal confirmed" : "Deposit confirmed", hash);
       useMax = false;
       input.value = "";

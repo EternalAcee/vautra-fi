@@ -10,7 +10,7 @@ const icons = {
   copy: "M9 9h10v10H9zM6 15H5a2 2 0 01-2-2V5a2 2 0 012-2h8a2 2 0 012 2v1",
 };
 
-const coinLogos = {
+export const coinLogos = {
   USDC:
     '<div class="coin coin-usdc" aria-hidden="true"><svg viewBox="0 0 24 24"><text x="12" y="16.5" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">$</text></svg></div>',
   XLM:

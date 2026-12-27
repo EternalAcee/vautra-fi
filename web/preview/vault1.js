@@ -1,5 +1,6 @@
 const money = (x) => window.formatClean(x),
   unit = (x) => money(x) + " USDC";
+let renderId = 0;
 
 export function renderVault() {
   const q = (selector) => document.querySelector(selector),
@@ -22,8 +23,12 @@ export function renderVault() {
     keys = ["Deposit", "Borrow", "Repay", "Withdraw"],
     i = keys.indexOf(k),
     noun = ["deposit", "loan", "repayment", "withdrawal"][i],
-    left = s.deposited / 2n - s.debt > 0n ? s.deposited / 2n - s.debt : 0n,
-    max = [s.wallet, left, s.debt, s.debt ? 0n : s.coll][i];
+    capacity = s.deposited / 2n - s.debt > 0n ? s.deposited / 2n - s.debt : 0n,
+    current = ++renderId;
+  let left = 0n;
+  let max = [s.wallet, left, s.debt, s.debt ? 0n : s.coll][i];
+  let poolMessage = "";
+  input.disabled = q("#max").disabled = false;
 
   q(".backbtn").onclick = (e) => {
     e.preventDefault();
@@ -131,7 +136,10 @@ export function renderVault() {
       if (amt) review(amt);
     };
 
-    if (input.value && !amount && !repay) {
+    if (borrow && poolMessage) {
+      action.disabled = true;
+      hint.textContent = poolMessage;
+    } else if (input.value && !amount && !repay) {
       hint.textContent = "Enter up to " + unit(max) + ".";
     } else if (repay && s.wallet < s.debt) {
       hint.textContent = "Insufficient USDC to repay.";
@@ -139,7 +147,7 @@ export function renderVault() {
       action.disabled = true;
       action.textContent = "Review loan";
       hint.textContent = "Deposit USDC collateral first.";
-    } else if (borrow && left <= 0n) {
+    } else if (borrow && capacity <= 0n) {
       action.disabled = true;
       action.textContent = "Review loan";
       hint.textContent = "Already at the 50% borrow limit.";
@@ -168,6 +176,32 @@ export function renderVault() {
     update();
   };
   update();
+  if (capacity && !repay) checkPool();
+
+  async function checkPool() {
+    const available = q("#available");
+    available.textContent = "…";
+    if (borrow) {
+      poolMessage = "Checking lending pool…";
+      input.disabled = q("#max").disabled = true;
+      q("#limit").textContent = "…";
+      update();
+    }
+    const funds = await window.gate.readLiquidity().catch(() => null);
+    if (current !== renderId || !input.isConnected || window.pos !== s) return;
+    left = funds === null ? 0n : funds < capacity ? funds : capacity;
+    const shown = funds === null ? "—" : left % 100000n
+      ? window.gate.formatExact(left) + " USDC" : unit(left);
+    available.textContent = shown;
+    if (!borrow) return;
+    max = left;
+    q("#limit").textContent = shown;
+    poolMessage = funds === null
+      ? "Could not check pool availability. Tap Borrow to retry."
+      : !funds ? "No USDC available in the lending pool. Try again later." : "";
+    input.disabled = q("#max").disabled = !max;
+    update();
+  }
 
   const row = (a, b) => "<div class=flex>" + a + "<b>" + b + "</b></div>";
   const head = "<small>Stellar · USDC</small>";
@@ -269,7 +303,10 @@ export function renderVault() {
       );
       m.querySelector("[role=alert]").textContent =
         error.message || "Check xBull before retrying.";
-      m.querySelector(".back").onclick = () => m.close();
+      m.querySelector(".back").onclick = () => {
+        m.close();
+        if (borrow) checkPool();
+      };
     } finally {
       pending = false;
     }

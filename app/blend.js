@@ -155,6 +155,43 @@ async function poolPosition(client, pool, asset, owner) {
   return { total, deposited, earned, shares, enabled: config.enabled };
 }
 
+export function walletPositions(client, usdc, owner) {
+  return Promise.allSettled(
+    blendPools.map(({ id }) => poolPosition(client, id, blendAsset(id, usdc), owner)),
+  );
+}
+
+// Read the actual settlement transfers. A full withdrawal request uses an
+// i128 sentinel and its payout can grow between preview and confirmation.
+export async function blendActivity(horizon, usdc, owner, units) {
+  const submit = symbol("submit").toXDR("base64");
+  const pools = new Map(blendPools.map(p => [address(p.id).toXDR("base64"), p]));
+  const logs = [];
+  let page = await horizon.operations().forAccount(owner).order("desc").limit(200).call();
+  for (;;) {
+    for (const op of page.records) {
+      if (!op.transaction_successful || op.type !== "invoke_host_function" ||
+          op.parameters?.[1]?.value !== submit) continue;
+      const pool = pools.get(op.parameters[0].value);
+      if (!pool) continue;
+      for (const change of op.asset_balance_changes ?? []) {
+        if (change.type !== "transfer") continue;
+        if (pool.symbol === "XLM" ? change.asset_type !== "native" :
+            change.asset_code !== usdc.code || change.asset_issuer !== usdc.issuer) continue;
+        const deposit = change.from === owner && change.to === pool.id;
+        if (!deposit && !(change.from === pool.id && change.to === owner)) continue;
+        logs.push({
+          k: deposit ? "YieldDeposit" : "YieldWithdraw", pool: pool.id,
+          v: units(change.amount), t: Date.parse(op.created_at), hash: op.transaction_hash,
+        });
+        break;
+      }
+    }
+    if (page.records.length < 200 || logs.length >= 50) return logs.slice(0, 50);
+    page = await page.next();
+  }
+}
+
 export async function blendPosition(client, usdc, owner, pool) {
   const asset = blendAsset(pool, usdc);
   if (pool === xlmPool) return poolPosition(client, pool, asset, owner);

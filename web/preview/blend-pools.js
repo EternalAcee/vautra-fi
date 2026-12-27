@@ -18,3 +18,10 @@ export const blendPools = [
     symbol: "XLM",
   },
 ];
+
+// Explicit testnet settings override a remembered mainnet selection in Lab.
+export function yieldReceipt(hash) {
+  return "https://lab.stellar.org/transactions-explorer/tx/" + encodeURIComponent(hash) +
+    "?$=network$id=testnet&label=Testnet&horizonUrl=https:////horizon-testnet.stellar.org" +
+    "&rpcUrl=https:////soroban-testnet.stellar.org&passphrase=Test%20SDF%20Network%20/;%20September%202015;;";
+}

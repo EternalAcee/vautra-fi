@@ -1,4 +1,5 @@
-import { draw } from "./home1.js";
+import { draw, coinLogos } from "./home1.js";
+import { blendPools, yieldReceipt } from "./blend-pools.js";
 
 const money = (x) => window.formatClean(x),
   unit = (x) => money(x) + " USDC";
@@ -57,13 +58,44 @@ function quantity(amount) {
   return fraction ? whole + "." + fraction : whole;
 }
 
+function yieldAmount(n) {
+  if (n == null) return "—";
+  const [whole, fraction] = quantity(n).split(".");
+  return whole + "." + (fraction || "").padEnd(2, "0");
+}
+
+async function showEarnings(card, account, masked) {
+  const results = await window.gate.readYieldPositions(account.address);
+  if (!card.isConnected || window.pos !== account) return;
+  const rows = results.map((result, index) => {
+    const { symbol, name } = blendPools[index];
+    const value = result.value;
+    if (value && !value.shares) return "";
+    const deposited = masked ? "••••" : yieldAmount(value?.deposited);
+    const earned = masked ? "••••" : (value?.earned > 0n ? "+" : "") + yieldAmount(value?.earned);
+    return `<div class="row asset">
+      <div class="token">${coinLogos[symbol]}<div>${symbol}<small>${name}</small></div></div>
+      <div class="price${deposited.length > 9 ? " precise" : ""}">${deposited}<small>${symbol}</small></div>
+      <div class="price${earned.length > 8 ? " precise" : ""}"><b>${earned}</b><small>${symbol}</small></div>
+    </div>`;
+  }).join("");
+  card.querySelector(".positions").innerHTML = rows ||
+    '<div class="asset"><small>No active yield positions.</small></div>';
+}
+
 function showWallet(card, account, masked) {
   const total = document.querySelector(".summary h1");
   const rows = ["USDC", "XLM"].map((symbol) => ({
     symbol,
     element: card.querySelector('[data-coin="' + symbol + '"]'),
   }));
+  card.insertAdjacentHTML("afterend", `<article class="earnings">
+    <div class="row cap"><span>Yield</span><span>Deposited</span><span>Earned</span></div>
+    <div class="positions"><div class="asset"><small>Loading positions…</small></div></div>
+  </article>`);
+  const earnings = card.nextElementSibling;
   if (masked) {
+    showEarnings(earnings, account, true);
     total.textContent = "••••";
     for (const { element } of rows) element.textContent = "••••";
     return;
@@ -87,6 +119,7 @@ function showWallet(card, account, masked) {
   let revision = 0;
   function refresh() {
     if (!card.isConnected) return;
+    showEarnings(earnings, account, false);
     const current = ++revision;
     walletTimer = setTimeout(refresh, 60000);
     if (!cachedPrices()) {
@@ -136,14 +169,35 @@ export function renderHome(opts = {}) {
       });
     }
 
-    if (window.route === "Activity" && s.logs.length) {
+    if (window.route === "Activity" && s.address) {
       const panel = q("article");
+      if (s.logs.length) paintActivity(panel);
+      if (s.restoring) return;
+      if (!s.logs.length) panel.textContent = "Loading activity…";
+      window.gate.readYieldActivity(s.address).then(entries => {
+        if (!panel.isConnected || window.pos !== s) return;
+        // Prefer settled amounts over the wallet preview, especially for Max.
+        const hashes = new Set(entries.map(entry => entry.hash));
+        s.logs = [...entries, ...s.logs.filter(entry => !hashes.has(entry.hash))]
+          .sort((a, b) => b.t - a.t).slice(0, 50);
+        window.saveLogs(s.address, s.logs);
+        if (s.logs.length) paintActivity(panel);
+        else panel.textContent = "No activity yet.";
+      }).catch(() => {
+        if (!s.logs.length) panel.textContent = "Could not load activity. Try again.";
+      });
+    }
+  }
+
+  function paintActivity(panel) {
       panel.className = "ledger";
       const info = {
         Deposit: ["Deposited", "↘"],
         Borrow: ["Borrowed", "↗"],
         Repay: ["Repaid", "↙"],
         Yield: ["Yield", "✦"],
+        YieldDeposit: ["Yield deposit", "↘"],
+        YieldWithdraw: ["Yield withdrawal", "↖"],
         Withdraw: ["Withdrew", "↖"],
       };
       const num = (v) => (masked ? "••••" : unit(v));
@@ -155,12 +209,15 @@ export function renderHome(opts = {}) {
           minute: "2-digit",
         });
       panel.innerHTML = s.logs
-        .map(({ k, v, t, hash }) => {
+        .map(({ k, v, t, hash, pool }) => {
           const meta = info[k] || [k, "•"];
-          const sign = ["Deposit", "Repay"].includes(k) ? "−" : "+";
+          const market = blendPools.find(p => p.id === pool);
+          const sign = ["Deposit", "Repay", "YieldDeposit"].includes(k) ? "−" : "+";
+          const url = market ? yieldReceipt(hash) :
+            "https://stellar.expert/explorer/testnet/tx/" + encodeURIComponent(hash);
           const txLink = hash
-            ? '<a class="tx-link" target="_blank" rel="noopener noreferrer" href="https://stellar.expert/explorer/testnet/tx/' +
-              encodeURIComponent(hash) +
+            ? '<a class="tx-link" target="_blank" rel="noopener noreferrer" href="' +
+              url +
               '">View tx ↗</a>'
             : "";
           return (
@@ -177,13 +234,12 @@ export function renderHome(opts = {}) {
             "</span>" +
             '<span class="sum">' +
             (masked ? "" : sign) +
-            num(v) +
+            (market && !masked ? yieldAmount(v) + " " + market.symbol : num(v)) +
             "<em>Confirmed</em></span>" +
             "</div>"
           );
         })
         .join("");
-    }
   }
 
   function redraw() {
@@ -204,7 +260,7 @@ export function renderHome(opts = {}) {
       return redraw();
     }
     // Let direct external tx links open normally in a new tab.
-    if (e.target.closest(".tx-link")) return;
+    if (e.target.closest(".tx-link, .earnings")) return;
 
     const link = e.target.closest("a,.asset");
     if (!link || link.disabled) return;

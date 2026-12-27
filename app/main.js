@@ -27,7 +27,7 @@ import {
 } from "stellar-confidential-token-sdk";
 import ids from "../testnet/deployment.json" with { type: "json" };
 import { prove } from "./proof.js";
-import { blendAsset, blendPosition, readBlendPool, submitBlend } from "./blend.js";
+import { blendActivity, blendAsset, blendPosition, readBlendPool, submitBlend, walletPositions } from "./blend.js";
 
 const networkPassphrase = Networks.TESTNET;
 const usdc = new Asset(
@@ -377,6 +377,16 @@ async function loadWallet(wallet, status) {
   session = next;
   return result;
 }
+async function readLiquidity() {
+  try {
+    const value = scValToNative(await client.simulate(ids.underlying, "balance", [
+      new Address(ids.pool).toScVal(),
+    ]));
+    if (typeof value === "bigint" && value >= 0n) return value;
+  } catch {}
+  throw Error("Could not check lending pool availability. Try again.");
+}
+
 async function transact(kind, amount, status = () => {}) {
   let s = session;
   if (!s || busy)
@@ -403,6 +413,8 @@ async function transact(kind, amount, status = () => {}) {
     const deposit = kind === "Deposit";
     if (kind === "Borrow" && amount > before.deposited / 2n - before.debt)
       throw Error("Exceeds 50% of recorded deposits.");
+    if (kind === "Borrow" && amount > await readLiquidity())
+      throw Error("The lending pool has less USDC available now. Review your loan amount.");
     if (kind === "Repay" && amount !== before.debt)
       throw Error("Repay the full outstanding balance.");
     if (kind === "Withdraw" && before.debt)
@@ -518,6 +530,11 @@ async function transact(kind, amount, status = () => {}) {
     }
     throw Error("Check balance.");
   } catch (e) {
+    if (kind === "Borrow" && !hash && /simulate borrow failed:.*Contract, #10/.test(e.message)) {
+      const available = await readLiquidity();
+      if (available < amount)
+        throw Error("Insufficient USDC in the lending pool. Review your loan amount.");
+    }
     if (hash)
       throw Error(
         "Confirmed on Stellar. Reconnect to refresh your balance. Do not resubmit. " +
@@ -745,6 +762,9 @@ async function transactYield(address, kind, amount, all, status, pool) {
 }
 
 window.gate = Object.freeze({
+  readLiquidity,
+  readYieldPositions: (owner) => walletPositions(client, ids.underlying, owner),
+  readYieldActivity: (owner) => blendActivity(horizon, usdc, owner, units),
   readWalletBalances: publicBalance,
   readYieldPool: (id) => readBlendPool(id, ids.underlying),
   readYield,

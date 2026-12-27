@@ -1953,6 +1953,25 @@ body .nav svg {
 .assets-card {
   margin-bottom: 104px;
 }
+.assets-card:has(+ .earnings) {margin-bottom:16px}
+.earnings {margin-bottom:104px}
+.earnings .row {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);column-gap:6px;align-items:center}
+.earnings .row > :nth-child(2){text-align:center;margin-inline:0}
+.earnings .row > :last-child {text-align:right;margin-inline:0}
+.earnings .price:last-child b {color:var(--o);font-weight:inherit}
+.earnings .token {min-width:0}
+.earnings .token .coin {flex-shrink:0}
+@media(max-width:600px){
+.earnings .row {grid-template-columns:minmax(0,1.52fr) minmax(0,1fr) minmax(0,.78fr);gap:4px}
+.earnings .token {gap:7px}
+.earnings .token small{font-size:10px;white-space:nowrap;letter-spacing:-.2px}
+}
+@media(max-width:375px){.earnings .token small{white-space:normal;overflow-wrap:anywhere}.earnings .token .coin{height:26px;width:26px}}
+.earnings .price {min-width:0;overflow-wrap:anywhere}
+@media (max-width: 600px) {
+  .earnings .price.precise {font-size:clamp(10px,3vw,14px);letter-spacing:-.25px}
+}
+.earnings .asset {cursor:default}
 
 /* Connected popup (#fundsBox): sentence case "Connected", orange pill Disconnect, clean alignment */
 #fundsBox {
