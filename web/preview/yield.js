@@ -4,6 +4,7 @@ import { updateWallet, watchWallet } from "./balances.js";
 
 // Reuse the Vault's markup and styles. All balances here are integer stroops.
 let refreshTimer;
+const positionCache = new Map();
 
 export function renderYield() {
   clearTimeout(refreshTimer);
@@ -178,33 +179,72 @@ export function renderYield() {
       token.append(pools.coin, symbol);
     }
     q("#pair").classList.remove("precise");
-    q("#balance").textContent =
-      q("#available").textContent =
-      q("#debt").textContent =
-        "—";
+    const summaryCard = q(".summary-card");
+    const cacheKey = account && market ? account.address + ":" + market.id : "";
+    const cached = cacheKey ? positionCache.get(cacheKey) : null;
+    if (cached) {
+      position = cached;
+      paintPosition(cached);
+      summaryCard?.classList.remove("is-loading");
+    } else {
+      q("#balance").textContent =
+        q("#available").textContent =
+        q("#debt").textContent =
+          "—";
+    }
     selectTab(false);
     if (!market) {
+      summaryCard?.classList.remove("is-loading");
       q("#status").textContent = "Current Blend position";
     } else if (!account) {
+      summaryCard?.classList.remove("is-loading");
       q("#status").textContent =
         "Connect your wallet to view your Blend position.";
     } else if (account.restoring) {
       pending = true;
-      action.textContent = "Loading…";
+      summaryCard?.classList.add("is-loading");
+      action.textContent = "Syncing…";
       q("#status").textContent = account.unavailable
-        ? "Balances unavailable. Retrying every 10 seconds." : "Restoring wallet…";
+        ? "Balances unavailable. Retrying every 10 seconds." : "Syncing wallet…";
       update();
     } else refresh();
+  }
+
+  function paintPosition(next) {
+    const exact = window.gate.formatExact(next.total);
+    const rounded = ((next.total + 50000n) / 100000n) * 100000n;
+    q("#balance").textContent = rounded
+      ? window.gate.formatExact(rounded)
+      : exact;
+    q("#balance").title = unit(next.total);
+    q("#status").textContent = next.shares
+      ? "Current Blend position"
+      : isXlm()
+        ? "Deposit wallet XLM to start earning"
+        : !account.debt
+          ? "Borrow USDC from your vault to start earning."
+          : "Deposit borrowed USDC to start earning";
+    q("#available").textContent = unit(next.deposited);
+    q("#debt").textContent =
+      (next.earned > 0n ? "+" : "") + unit(next.earned);
+    q("#pair").classList.toggle(
+      "precise",
+      [q("#debt"), q("#available")].some((el) => el.textContent.length > 12),
+    );
+    if (withdraw && !next.total) selectTab(false);
+    if (useMax && withdraw) input.value = exact;
   }
 
   async function refresh() {
     const version = ++revision;
     clearTimeout(refreshTimer);
     if (!active()) return;
+    const summaryCard = q(".summary-card");
     if (!position) {
       pending = true;
-      action.textContent = "Loading…";
-      q("#status").textContent = "Loading Blend position…";
+      summaryCard?.classList.add("is-loading");
+      action.textContent = withdraw ? "Withdraw from Blend" : "Deposit to Blend";
+      q("#status").textContent = "Current Blend position";
       update();
     }
     try {
@@ -216,42 +256,26 @@ export function renderYield() {
       );
       if (!active() || version !== revision) return;
       position = next;
+      positionCache.set(account.address + ":" + pools.selected.id, next);
       updateWallet(account, next);
-      const exact = window.gate.formatExact(next.total);
-      const rounded = ((next.total + 50000n) / 100000n) * 100000n;
-      q("#balance").textContent = rounded
-        ? window.gate.formatExact(rounded)
-        : exact;
-      q("#balance").title = unit(next.total);
-      q("#status").textContent = next.shares
-        ? "Current Blend position"
-        : isXlm()
-          ? "Deposit wallet XLM to start earning"
-          : !account.debt
-            ? "Borrow USDC from your vault to start earning."
-            : "Deposit borrowed USDC to start earning";
-      q("#available").textContent = unit(next.deposited);
-      q("#debt").textContent =
-        (next.earned > 0n ? "+" : "") + unit(next.earned);
-      q("#pair").classList.toggle(
-        "precise",
-        [q("#debt"), q("#available")].some((el) => el.textContent.length > 12),
-      );
-      if (withdraw && !next.total) selectTab(false);
-      if (useMax && withdraw) input.value = exact;
+      summaryCard?.classList.remove("is-loading");
+      paintPosition(next);
       refreshTimer = setTimeout(refresh, 30000);
     } catch {
       if (!active() || version !== revision) return;
-      position = null;
-      q("#balance").textContent =
-        q("#available").textContent =
-        q("#debt").textContent =
-          "—";
-      q("#status").textContent = "Could not refresh your Blend position.";
+      summaryCard?.classList.remove("is-loading");
+      if (!position) {
+        q("#balance").textContent =
+          q("#available").textContent =
+          q("#debt").textContent =
+            "—";
+        q("#status").textContent = "Could not refresh your Blend position.";
+      }
       refreshTimer = setTimeout(refresh, 10_000);
     } finally {
       if (active() && version === revision) {
         pending = false;
+        summaryCard?.classList.remove("is-loading");
         update();
       }
     }

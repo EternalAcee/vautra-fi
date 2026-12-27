@@ -2229,3 +2229,19 @@ body:not(.dash):not(.introSky) .box {
   height: 46px !important;
   border-radius: 32px !important;
 }
+
+/* Smooth seamless loading shimmer (no jarring text jumps) */
+@keyframes vautraPulse {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.85; }
+}
+.skel {
+  display: inline-block;
+  border-radius: 8px;
+  background: #262321;
+  animation: vautraPulse 1.3s ease-in-out infinite;
+}
+.skel-lg { width: 132px; height: 15px; }
+.skel-md { width: 96px; height: 14px; }
+.skel-sm { width: 64px; height: 13px; }
+.skel-circle { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; }

@@ -70,9 +70,8 @@ function yieldAmount(n) {
   return whole + "." + (fraction || "").padEnd(2, "0");
 }
 
-async function showEarnings(card, account, masked) {
-  const results = await window.gate.readYieldPositions(account.address);
-  if (!card.isConnected || window.pos !== account) return;
+const yieldPosCache = new Map();
+function paintEarningsRows(card, results, masked) {
   const rows = results.map((result, index) => {
     const { symbol, name } = blendPools[index];
     const value = result.value;
@@ -85,8 +84,19 @@ async function showEarnings(card, account, masked) {
       <div class="price${earned.length > 8 ? " precise" : ""}"><b>${earned}</b><small>${symbol}</small></div>
     </div>`;
   }).join("");
-  card.querySelector(".positions").innerHTML = rows ||
+  const container = card.querySelector(".positions");
+  container.classList.remove("is-loading");
+  container.innerHTML = rows ||
     '<div class="asset"><small>No active yield positions.</small></div>';
+}
+
+async function showEarnings(card, account, masked) {
+  const cached = yieldPosCache.get(account.address);
+  if (cached) paintEarningsRows(card, cached, masked);
+  const results = await window.gate.readYieldPositions(account.address);
+  yieldPosCache.set(account.address, results);
+  if (!card.isConnected || window.pos !== account) return;
+  paintEarningsRows(card, results, masked);
 }
 
 function showWallet(card, account, masked) {
@@ -97,7 +107,7 @@ function showWallet(card, account, masked) {
   }));
   card.insertAdjacentHTML("afterend", `<article class="earnings">
     <div class="row cap"><span>Yield</span><span>Deposited</span><span>Earned</span></div>
-    <div class="positions"><div class="asset"><small>Loading positions…</small></div></div>
+    <div class="positions is-loading"><div class="row asset"><span class="skel skel-lg"></span><span class="skel skel-sm"></span></div></div>
   </article>`);
   const earnings = card.nextElementSibling;
   if (masked) {
@@ -186,7 +196,11 @@ export function renderHome(opts = {}) {
       const panel = q("article");
       if (s.logs.length) paintActivity(panel);
       if (s.restoring || s.isDemo) return;
-      if (!s.logs.length) panel.textContent = "Loading activity…";
+      if (!s.logs.length) {
+        panel.className = "ledger";
+        panel.innerHTML =
+          '<div class="entry"><span class="skel skel-circle"></span><span class="entry-main"><span class="skel skel-md"></span><span class="skel skel-sm" style="margin-top:8px"></span></span><span class="skel skel-sm"></span></div>';
+      }
       window.gate.readActivity(s.address).then(entries => {
         if (!panel.isConnected || window.pos !== s) return;
         // Prefer settled amounts over the wallet preview, especially for Max.
@@ -200,9 +214,15 @@ export function renderHome(opts = {}) {
           .sort((a, b) => b.t - a.t).slice(0, 100);
         window.saveLogs(s.address, s.logs);
         if (s.logs.length) paintActivity(panel);
-        else panel.textContent = "No activity yet.";
+        else {
+          panel.className = "activity-empty";
+          panel.textContent = "No activity yet.";
+        }
       }).catch(() => {
-        if (!s.logs.length) panel.textContent = "Could not load activity. Try again.";
+        if (!s.logs.length) {
+          panel.className = "activity-empty";
+          panel.textContent = "Could not load activity. Try again.";
+        }
       });
     }
   }

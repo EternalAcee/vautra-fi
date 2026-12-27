@@ -176,24 +176,62 @@ function normalizeRoute(raw) {
   return "";
 }
 
+const SNAPSHOT_PREFIX = "vautra_snap:";
+function readSnapshot(address) {
+  if (!address) return null;
+  try {
+    const s = JSON.parse(sessionStorage.getItem(SNAPSHOT_PREFIX + address) || "null");
+    if (!s) return null;
+    return {
+      wallet: BigInt(s.wallet || 0),
+      xlm: BigInt(s.xlm || 0),
+      hasTrustline: s.hasTrustline !== false,
+      coll: BigInt(s.coll || 0),
+      deposited: BigInt(s.deposited || 0),
+      debt: BigInt(s.debt || 0),
+      registered: !!s.registered,
+    };
+  } catch {
+    return null;
+  }
+}
+function saveSnapshot(account) {
+  if (!account?.address || account.isDemo) return;
+  try {
+    sessionStorage.setItem(
+      SNAPSHOT_PREFIX + account.address,
+      JSON.stringify({
+        wallet: String(account.wallet ?? 0n),
+        xlm: String(account.xlm ?? 0n),
+        hasTrustline: account.hasTrustline !== false,
+        coll: String(account.coll ?? 0n),
+        deposited: String(account.deposited ?? 0n),
+        debt: String(account.debt ?? 0n),
+        registered: !!account.registered,
+      }),
+    );
+  } catch {}
+}
+
 function resolveInitialRoute() {
   const fromHash = normalizeRoute(location.hash);
   const savedWallet = readSavedWallet();
   if (savedWallet) {
+    const snap = readSnapshot(savedWallet.address);
     window.pos = {
       address: savedWallet.address,
       need: null,
-      wallet: 0n,
-      xlm: 0n,
-      hasTrustline: true,
-      coll: 0n,
-      deposited: 0n,
-      debt: 0n,
-      registered: false,
+      wallet: snap?.wallet ?? 0n,
+      xlm: snap?.xlm ?? 0n,
+      hasTrustline: snap?.hasTrustline ?? true,
+      coll: snap?.coll ?? 0n,
+      deposited: snap?.deposited ?? 0n,
+      debt: snap?.debt ?? 0n,
+      registered: snap?.registered ?? false,
       logs: loadLogs(savedWallet.address),
-      restoring: true,
+      restoring: !snap,
     };
-    window.restoringSession = true;
+    window.restoringSession = !snap;
     if (fromHash && !INTRO_ROUTES.includes(fromHash) && fromHash !== "wallet")
       return fromHash.replace(/-guest$/, "");
     return "Home";
@@ -361,6 +399,7 @@ window.connect = async function (status) {
     logs: loadLogs(account.address),
     restoring: false,
   };
+  saveSnapshot(window.pos);
   window.go(returnToYield ? "Yield" : "Home", false, { replace: true });
   // Only pop up the funding dialog automatically if the wallet lacks test XLM or USDC.
   if (needsFunding(window.pos)) {
@@ -496,7 +535,7 @@ window.accountBox = function () {
 // Soft auto-restore when /runtime/app.js finishes loading.
 function tryRestoreSavedSession() {
   const account = window.pos;
-  if (!account?.restoring) return;
+  if (!account || account.isDemo) return;
   function redraw() {
     if (window.route === "Yield") renderYield();
     else if (VAULT_ROUTES.includes(window.route)) renderVault();
@@ -513,20 +552,28 @@ function tryRestoreSavedSession() {
     if (window.pos !== account) return;
     if (!snap) {
       setTimeout(run, 10_000);
-      if (!account.unavailable) {
+      if (account.restoring && !account.unavailable) {
         account.unavailable = true;
         redraw();
       }
       return;
     }
+    const hadSnapshot = !account.restoring;
+    const changed =
+      account.wallet !== snap.public ||
+      account.xlm !== snap.xlm ||
+      account.coll !== snap.private ||
+      account.deposited !== snap.deposited ||
+      account.debt !== snap.debt;
     Object.assign(account, {
       wallet: snap.public, xlm: snap.xlm, hasTrustline: snap.hasTrustline,
       coll: snap.private, deposited: snap.deposited, debt: snap.debt,
       need: snap.need, registered: snap.registered, restoring: false, unavailable: false,
     });
+    saveSnapshot(account);
     window.restoringSession = false;
     document.querySelector("#fundsBox")?.dispatchEvent(new Event("balances"));
-    redraw();
+    if (!hadSnapshot || changed) redraw();
   };
   run();
 }

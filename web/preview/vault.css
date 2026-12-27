@@ -1870,3 +1870,14 @@ html, body {
 .copy-addr, [data-copy-addr] {
   display: none !important;
 }
+
+/* Smooth seamless loading pulse inside Yield & Vault summary cards */
+@keyframes vautraSoftPulse {
+  0%, 100% { opacity: 0.52; }
+  50% { opacity: 0.92; }
+}
+.summary-card.is-loading h2,
+.summary-card.is-loading .pair strong,
+.market.is-loading .poolnum {
+  animation: vautraSoftPulse 1.2s ease-in-out infinite;
+}

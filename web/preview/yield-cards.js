@@ -1,5 +1,6 @@
 import { blendPools } from "./blend-pools.js";
 
+const poolDataCache = new Map();
 const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumSignificantDigits: 3,
@@ -116,8 +117,7 @@ export function mountPools(onChange) {
         const card = strip.children[index];
         const apy = card.querySelector(".poolnum");
         const supplied = card.querySelector(".supply");
-        try {
-          const data = await window.gate.readYieldPool(pool.id);
+        const applyData = (data) => {
           apy.textContent = rate(data.apy);
           supplied.textContent = compact.format(data.supplied);
           supplied.title =
@@ -126,9 +126,21 @@ export function mountPools(onChange) {
             }) +
             " " +
             pool.symbol;
+          card.classList.remove("is-loading");
+        };
+        const cached = poolDataCache.get(pool.id);
+        if (cached) applyData(cached);
+        else card.classList.add("is-loading");
+        try {
+          const data = await window.gate.readYieldPool(pool.id);
+          poolDataCache.set(pool.id, data);
+          if (root.isConnected) applyData(data);
         } catch {
-          apy.textContent = supplied.textContent = "—";
-          supplied.removeAttribute("title");
+          card.classList.remove("is-loading");
+          if (!cached) {
+            apy.textContent = supplied.textContent = "—";
+            supplied.removeAttribute("title");
+          }
         }
       }),
     );
