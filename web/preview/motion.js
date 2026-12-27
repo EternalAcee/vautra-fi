@@ -11,19 +11,22 @@ export function motion() {
     return;
 
   const all = (s) => Array.from(document.querySelectorAll(s));
+  const isMobile =
+    matchMedia("(pointer: coarse)").matches || innerWidth < 761;
   function play(el, j = 0, modal = false) {
     if (!el || reduce) return;
+    if (!modal && isMobile) return;
     const start = {
-      transform: "translateY(" + (modal ? 18 : 12) + "px)",
-      opacity: modal ? 0.98 : 0.95,
+      transform: "translateY(" + (modal ? 14 : 8) + "px)",
+      opacity: modal ? 0.98 : 0.96,
     };
     el.getAnimations()
       .filter((a) => a.id === "study")
       .forEach((a) => a.cancel());
     el.animate([start, { transform: "none", opacity: 1 }], {
       id: "study",
-      duration: modal ? 380 : 280,
-      delay: Math.min(j, 6) * 28,
+      duration: modal ? 260 : 200,
+      delay: Math.min(j, 4) * 20,
       easing: "cubic-bezier(.18,.78,.22,1)",
       fill: "backwards",
     });

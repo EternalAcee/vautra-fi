@@ -101,14 +101,19 @@ function showWallet(card, account, masked) {
   </article>`);
   const earnings = card.nextElementSibling;
   if (masked) {
-    watchWallet(account);
-    showEarnings(earnings, account, true);
+    if (!account.isDemo) {
+      watchWallet(account);
+      showEarnings(earnings, account, true);
+    } else {
+      earnings.querySelector(".positions").innerHTML =
+        '<div class="asset"><small>No active yield positions.</small></div>';
+    }
     total.textContent = "••••";
     for (const { element } of rows) element.textContent = "••••";
     return;
   }
 
-  let prices = cachedPrices();
+  let prices = cachedPrices() || (account.isDemo ? { USDC: 1, XLM: 0.115 } : null);
   function paint() {
     if (account.walletUnavailable) {
       total.textContent = "Unavailable";
@@ -130,6 +135,11 @@ function showWallet(card, account, masked) {
 
   function refresh() {
     if (!card.isConnected) return;
+    if (account.isDemo) {
+      earnings.querySelector(".positions").innerHTML =
+        '<div class="asset"><small>No active yield positions.</small></div>';
+      return;
+    }
     showEarnings(earnings, account, false);
     walletTimer = setTimeout(refresh, 60000);
     if (!cachedPrices()) {
@@ -142,7 +152,7 @@ function showWallet(card, account, masked) {
     }
   }
 
-  watchWallet(account, paint);
+  if (!account.isDemo) watchWallet(account, paint);
   paint();
   refresh();
 }
@@ -175,7 +185,7 @@ export function renderHome(opts = {}) {
     if (window.route === "Activity" && s.address) {
       const panel = q("article");
       if (s.logs.length) paintActivity(panel);
-      if (s.restoring) return;
+      if (s.restoring || s.isDemo) return;
       if (!s.logs.length) panel.textContent = "Loading activity…";
       window.gate.readActivity(s.address).then(entries => {
         if (!panel.isConnected || window.pos !== s) return;
@@ -226,7 +236,7 @@ export function renderHome(opts = {}) {
           const txLink = hash
             ? '<a class="tx-link" target="_blank" rel="noopener noreferrer" href="' +
               url +
-              '">View tx ↗</a>'
+              '">View tx</a>'
             : "";
           return (
             '<div class="entry">' +
@@ -279,6 +289,9 @@ export function renderHome(opts = {}) {
     e.preventDefault();
     if (link.getAttribute("aria-disabled") === "true" || connecting) return;
 
+    if (link.matches(".demo-link")) {
+      return window.startDemo?.();
+    }
     if (link.matches(".choice")) {
       connecting = true;
       const status = document.querySelector(".box small");

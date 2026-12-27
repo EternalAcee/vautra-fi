@@ -16,7 +16,6 @@ const vaultHTML =
   '<span class="net">Testnet</span>' +
   '<div class="wallet-group">' +
   '<button class="pill" id="wallet">Connect wallet</button>' +
-  '<button class="copy-addr" id="copyAddr" type="button" aria-label="Copy address" title="Copy address">' + copyIcon + "</button>" +
   "</div>" +
   "</div>" +
   "</header>" +
@@ -200,13 +199,11 @@ function resolveInitialRoute() {
     return "Home";
   }
   if (fromHash) {
-    if (INTRO_ROUTES.includes(fromHash) && hasSeenOnboarding() && fromHash === "1")
+    if (INTRO_ROUTES.includes(fromHash) && hasSeenOnboarding())
       return "Home-guest";
     return fromHash;
   }
-  if (hasSeenOnboarding() || location.pathname.startsWith("/app")) {
-    return hasSeenOnboarding() ? "Home-guest" : "1";
-  }
+  if (hasSeenOnboarding()) return "Home-guest";
   return "1";
 }
 
@@ -304,6 +301,45 @@ function needsFunding(p) {
   if (!p || p.restoring || p.walletUnavailable) return false;
   return !p.hasTrustline || (p.wallet ?? 0n) === 0n || (p.xlm ?? 0n) === 0n;
 }
+
+window.startDemo = function () {
+  markOnboardingSeen();
+  window.restoringSession = false;
+  window.pos = {
+    address: "GDEMOVAUTRAFIINTERACTIVEDEMOWALLET000000000000000000DEMO",
+    need: null,
+    wallet: 1000_0000000n,
+    xlm: 500_0000000n,
+    hasTrustline: true,
+    coll: 250_0000000n,
+    deposited: 250_0000000n,
+    debt: 100_0000000n,
+    registered: true,
+    isDemo: true,
+    restoring: false,
+    logs: [
+      {
+        k: "Deposit",
+        v: 250_0000000n,
+        t: Date.now() - 3600_000,
+        w: 1000_0000000n,
+        c: 250_0000000n,
+        d: 0n,
+        hash: "7501c7ad8e4ed570245f807858c2e7a649d72f033d5cf6e5a11878e70b47bc0d",
+      },
+      {
+        k: "Borrow",
+        v: 100_0000000n,
+        t: Date.now() - 1800_000,
+        w: 1100_0000000n,
+        c: 250_0000000n,
+        d: 100_0000000n,
+        hash: "28966f14a246a0f2a52fb3b9093b5468653698c3b5b22527b47c652c0d04d6e2",
+      },
+    ],
+  };
+  window.go("Home", false, { replace: true });
+};
 
 window.connect = async function (status) {
   if (!window.gate)

@@ -1855,3 +1855,18 @@ body #home .field {
     font-size: 28px !important;
   }
 }
+
+/* === Scoped Final UI/UX Polish (Dec 27) === */
+html, body {
+  min-height: 100dvh !important;
+  background-color: #0d0c0c !important;
+}
+/* Flat solid orange Testnet dot (NO glow) */
+.net:before {
+  box-shadow: none !important;
+  background: #ff9c42 !important;
+}
+/* Remove copy button */
+.copy-addr, [data-copy-addr] {
+  display: none !important;
+}

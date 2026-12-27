@@ -760,6 +760,15 @@ section .quiet,
 }
 #faq summary {
   font-size: 18px;
+  padding: 20px 12px;
+  border-radius: 10px;
+  outline: none;
+}
+#faq summary:focus,
+#faq summary:focus-visible {
+  outline: none;
+  box-shadow: none;
+  background: transparent;
 }
 #faq .more {
   margin: 26px auto 0;

@@ -38,7 +38,7 @@ const slides = [
   ],
   [
     "Know what stays private.",
-    "Your collateral balance in the vault is private. Deposit and withdrawals are public.",
+    "Your collateral balance in the vault is private. Deposits and withdrawals are public.",
   ],
   [
     "Connect your wallet.",
@@ -128,13 +128,8 @@ export function draw(opts = {}) {
     '<a class="pill" href="#wallet">' +
     (guest ? "Connect wallet" : window.shortAddress()) +
     "</a>" +
-    (!guest
-      ? '<button type="button" class="copy-addr" data-copy-addr aria-label="Copy address" title="Copy address">' +
-        icon("copy") +
-        "</button>"
-      : "") +
     "</div>" +
-    (isHome
+    (isHome && !guest
       ? '<button type="button" aria-label="Toggle balance visibility" data-toggle-balance>' +
         icon("eye") +
         "</button>"
@@ -153,7 +148,13 @@ export function draw(opts = {}) {
   } else if (isHome) {
     html += '<a class="brand" href="#Home' + suffix + '">Vautra</a>' + walletControls;
   } else {
-    html += '<a class="brand" href="#' + (route === "wallet" ? "Home-guest" : "1") + '">Vautra</a>';
+    html +=
+      '<a class="brand" href="#' +
+      (route === "wallet" ? "Home-guest" : "1") +
+      '">Vautra</a>' +
+      (n >= 0 && n < 4 && route !== "wallet"
+        ? '<a class="skip-top" href="#Home-guest">Skip</a>'
+        : "");
   }
   html += "</header>";
 
@@ -165,6 +166,7 @@ export function draw(opts = {}) {
       '<a class="choice" href="#wallet">' +
       icon("Portfolio") +
       "xBull<span>›</span></a>" +
+      '<a class="demo-link" href="#Home">Try interactive demo</a>' +
       '<small role="status">Make sure your wallet is on Stellar Testnet</small>' +
       '<a class="skip" style="text-align:center" href="#Home-guest">Skip for now</a>' +
       "</div>";
@@ -211,12 +213,14 @@ export function draw(opts = {}) {
     html += "<main>";
     if (isActivity) {
       html +=
-        '<div class="summary sub-summary"><h1>Activity</h1></div>' +
-        '<article class="activity-empty">' +
+        '<div class="summary sub-summary"><h1>Your activity.</h1></div>' +
         (guest
-          ? "Connect your wallet to see your activity."
-          : "Your deposits, loans, repayments and withdrawals will appear here.") +
-        "</article>";
+          ? '<article class="activity-guest">' +
+            '<div class="ag-head">No wallet connected</div>' +
+            "<p>Connect xBull wallet to view vault deposits, borrows, and yield positions.</p>" +
+            '<a class="cta ag-cta" href="#wallet">Connect wallet</a>' +
+            "</article>"
+          : '<article class="activity-empty">Your deposits, loans, repayments and withdrawals will appear here.</article>');
     } else {
       const restoring = window.restoringSession
         ? '<div class="restore-note" role="status">' +

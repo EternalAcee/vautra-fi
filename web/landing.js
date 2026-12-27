@@ -41,14 +41,19 @@ updateLoan();
       j < 2 ? 920 : 580,
     ),
   );
+  const isMobile =
+    matchMedia("(pointer: coarse)").matches || innerWidth < 761;
   function lift(el) {
-    const distance = innerWidth < 761 ? 68 : 92;
+    const distance = isMobile ? 28 : 92;
     el.animate(
       [
         { opacity: 0, transform: "translateY(" + distance + "px)" },
         { opacity: 1, transform: "translateY(0)" },
       ],
-      { duration: 820, easing: "cubic-bezier(.18,.75,.22,1)" },
+      {
+        duration: isMobile ? 380 : 820,
+        easing: "cubic-bezier(.18,.75,.22,1)",
+      },
     );
   }
   const observer = new IntersectionObserver(
@@ -59,7 +64,7 @@ updateLoan();
         observer.unobserve(el);
         el.style.opacity = "";
         lift(el);
-        if (el.matches(".device"))
+        if (el.matches(".device") && !isMobile)
           all(".phone>*").forEach((a, j) =>
             a.animate(
               [
@@ -88,20 +93,35 @@ updateLoan();
   function flip(el) {
     const closed = !el.open;
     el.open = true;
-    const p = el.querySelector("p"),
-      h = p.scrollHeight + "px";
-    const motion = p.animate(
-      [
-        { height: "0px", opacity: 0 },
-        { height: h, opacity: 1 },
-      ],
+    const kids = [...el.children].filter((node) => node.tagName !== "SUMMARY");
+    const target = kids.length === 1 ? kids[0] : el;
+    const startH =
+      kids.length === 1
+        ? "0px"
+        : el.querySelector("summary").offsetHeight + "px";
+    const endH =
+      kids.length === 1 ? target.scrollHeight + "px" : el.scrollHeight + "px";
+    if (kids.length > 1) target.style.overflow = "hidden";
+    const motion = target.animate(
+      kids.length === 1
+        ? [
+            { height: startH, opacity: 0 },
+            { height: endH, opacity: 1 },
+          ]
+        : [
+            { height: startH },
+            { height: endH },
+          ],
       {
-        duration: closed ? 320 : 220,
+        duration: closed ? 300 : 210,
         direction: closed ? "normal" : "reverse",
         easing: "ease-out",
       },
     );
-    motion.onfinish = () => (el.open = closed);
+    motion.onfinish = () => {
+      if (kids.length > 1) target.style.overflow = "";
+      el.open = closed;
+    };
   }
   items.forEach(
     (el) =>
@@ -114,5 +134,5 @@ updateLoan();
 
 for (const button of document.querySelectorAll("[data-launch]"))
   button.addEventListener("click", () => {
-    location.assign("preview/index.html" + location.hash);
+    location.assign("/app");
   });

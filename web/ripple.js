@@ -2,7 +2,8 @@ const frame = document.querySelector("#landing"),
   stage = document.documentElement,
   canvas = document.querySelector("canvas"),
   ctx = canvas.getContext("2d"),
-  filter = document.getElementById("water");
+  filter = document.getElementById("water"),
+  useSvgFilter = !matchMedia("(pointer: coarse)").matches && innerWidth >= 761;
 let raf = 0,
   waves = [];
 const map = document.createElement("canvas");
@@ -20,6 +21,10 @@ for (let i = 0; i < 65536; i++) {
 g.putImageData(pixels, 0, 0);
 const url = map.toDataURL();
 function rebuild() {
+  if (!useSvgFilter) {
+    frame.style.filter = "none";
+    return;
+  }
   filter.innerHTML =
     '<feFlood flood-color="#808080" result="gray"/>' +
     waves
@@ -73,14 +78,16 @@ function draw(now) {
       r = 8 + (canvas.width < 600 ? 118 : 174) * (1 - (1 - t) ** 2),
       x = w.x,
       y = w.y;
-    for (const [key, val] of Object.entries({
-      x: x - r,
-      y: y - r + window.scrollY,
-      width: r * 2,
-      height: r * 2,
-    }))
-      w.img.setAttribute(key, val);
-    w.dist.setAttribute("scale", 34 * a);
+    if (useSvgFilter && w.img && w.dist) {
+      for (const [key, val] of Object.entries({
+        x: x - r,
+        y: y - r + window.scrollY,
+        width: r * 2,
+        height: r * 2,
+      }))
+        w.img.setAttribute(key, val);
+      w.dist.setAttribute("scale", 34 * a);
+    }
 
     const ring = r * 0.74;
     const gradient = ctx.createRadialGradient(x, y, 0, x, y, ring * 1.1);
