@@ -1,7 +1,6 @@
 import { mountPools } from "./yield-cards.js";
 
 // Reuse the Vault's markup and styles. All balances here are integer stroops.
-const unit = (n) => (n === null ? "—" : window.gate.formatExact(n) + " USDC");
 let refreshTimer;
 
 export function renderYield() {
@@ -11,7 +10,10 @@ export function renderYield() {
   const action = q("#action"),
     input = q("#amount"),
     max = q("#max");
-  const pools = mountPools(account?.address, selectMarket);
+  const pools = mountPools(selectMarket);
+  const isXlm = () => pools.selected?.symbol === "XLM";
+  const unit = (n) => n === null ? "—" : window.gate.formatExact(n) + " " + pools.selected.symbol;
+  const needsLoan = () => pools.selected?.symbol === "USDC" && account?.debt === 0n && !account.restoring && !withdraw;
   const active = () => pools.connected && window.pos === account;
   let position,
     withdraw = false,
@@ -66,7 +68,9 @@ export function renderYield() {
   function limit() {
     if (!position) return 0n;
     if (withdraw) return position.total;
-    if (position.allocated === null || !position.enabled) return 0n;
+    if (!position.enabled) return 0n;
+    if (isXlm()) return position.xlm;
+    if (position.allocated === null) return 0n;
     const remaining = account.debt - position.allocated;
     return remaining < 0n
       ? 0n
@@ -90,36 +94,33 @@ export function renderYield() {
     depositTab.disabled = locked;
     withdrawTab.disabled = locked || !position.total;
     input.disabled = max.disabled = locked || !available;
-    const xlm = pools.selected.symbol === "XLM";
+    const selected = pools.selected;
     action.disabled =
-      pending || (!!account && xlm) || (!!position && (!n || n > available));
-    if (!pending)
-      action.textContent = !account
-        ? "Connect wallet"
-        : xlm
-          ? "Deposit to Blend"
-          : !position
-            ? "Retry"
-            : withdraw
-              ? "Withdraw from Blend"
-              : "Deposit to Blend";
+      !selected || pending || (!needsLoan() && !!position && (!n || n > available));
+    if (!pending) {
+      let label = withdraw ? "Withdraw from Blend" : "Deposit to Blend";
+      if (selected && !account) label = "Connect wallet";
+      else if (needsLoan()) label = "Go to Vault";
+      else if (selected && !position) label = "Retry";
+      action.textContent = label;
+    }
     q("#funds").textContent = withdraw
       ? "Available to withdraw"
       : "Wallet balance";
     q("#limit").textContent = position
-      ? unit(withdraw ? position.total : position.wallet)
-      : xlm && account && !account.restoring && window.gate
-        ? unit(account.wallet)
-        : "—";
-    let message = xlm ? "Choose a USDC pool to deposit borrowed USDC." : "";
+      ? unit(withdraw ? position.total : isXlm() ? position.xlm : position.wallet)
+      : "—";
+    let message = "";
     if (position && !pending) {
-      if (!withdraw && !position.enabled)
+      if (needsLoan())
+        message = position.shares ? "Borrow USDC from your vault to deposit." : "";
+      else if (!withdraw && !position.enabled)
         message = "Blend deposits are paused.";
       else if (!withdraw && position.allocated === null)
         message = "Deposit history unavailable. You can still withdraw.";
       else if (!available && !withdraw)
-        message = !account.debt
-          ? "Borrow USDC from your vault to deposit."
+        message = isXlm()
+          ? "No XLM in your wallet."
           : position.wallet
             ? "All borrowed USDC is deposited."
             : "No USDC in your wallet.";
@@ -160,19 +161,26 @@ export function renderYield() {
     pending = false;
     notice("");
     q("#balance").removeAttribute("title");
+    const market = pools.selected;
+    q(".summary-card h2 span").textContent = market?.symbol ?? "";
+    const token = q(".field-input .token");
+    token.replaceChildren();
+    if (market) {
+      const symbol = document.createElement("span");
+      symbol.textContent = market.symbol;
+      token.append(pools.coin, symbol);
+    }
     q("#pair").classList.remove("precise");
     q("#balance").textContent =
       q("#available").textContent =
       q("#debt").textContent =
         "—";
     selectTab(false);
-    if (!account) {
+    if (!market) {
+      q("#status").textContent = "Current Blend position";
+    } else if (!account) {
       q("#status").textContent =
         "Connect your wallet to view your Blend position.";
-    } else if (pools.selected.symbol === "XLM") {
-      q("#balance").textContent = "0.00";
-      q("#available").textContent = q("#debt").textContent = "0.00 USDC";
-      q("#status").textContent = "This pool accepts XLM.";
     } else if (account.restoring) {
       pending = true;
       action.textContent = "Loading…";
@@ -209,10 +217,14 @@ export function renderYield() {
       q("#balance").textContent = rounded
         ? window.gate.formatExact(rounded)
         : exact;
-      q("#balance").title = exact + " USDC";
+      q("#balance").title = unit(next.total);
       q("#status").textContent = next.shares
         ? "Current Blend position"
-        : "Deposit borrowed USDC to start earning";
+        : isXlm()
+          ? "Deposit wallet XLM to start earning"
+          : !account.debt
+            ? "Borrow USDC from your vault to start earning."
+            : "Deposit borrowed USDC to start earning";
       q("#available").textContent = unit(next.deposited);
       q("#debt").textContent =
         (next.earned > 0n ? "+" : "") + unit(next.earned);
@@ -240,8 +252,9 @@ export function renderYield() {
   }
 
   action.onclick = async () => {
+    if (pending || !pools.selected) return;
     if (!account) return window.go("wallet");
-    if (pending || pools.selected.symbol !== "USDC") return;
+    if (needsLoan()) return window.go("Vault");
     if (!position && account.restoring) return window.location.reload();
     if (!position) return refresh();
     const n = amount();

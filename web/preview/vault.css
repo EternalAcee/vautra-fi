@@ -1489,6 +1489,32 @@ body #home .field {
 .yieldView .market .xlm {
   background: #2c2d30;
 }
+.yieldView .market .poolname {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.yieldView .market .source {
+  font-size: 12.5px;
+  font-weight: 400 !important;
+  color: #b8aea5;
+}
+.yieldView .field-input .token .xlm {
+  background: #38393c;
+}
+.yieldView .field-input .token .xlm svg {
+  width: 21px;
+  height: 21px;
+}
+.yieldView #max:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.yieldView #hint {
+  text-align: center;
+  line-height: 1.45;
+}
 .yieldView .market .xlm svg {
   width: 22px;
   height: 22px;
@@ -1609,6 +1635,9 @@ body #home .field {
   }
 }
 @media (max-width: 800px) {
+  .yieldView .market .source {
+    font-size: 12px;
+  }
   .yieldView .choices {
     display: flex;
     gap: 12px;
@@ -1692,6 +1721,9 @@ body #home .field {
   }
 }
 @media (max-width: 362px) {
+  .yieldView .market .poolname {
+    font-size: 13px;
+  }
   .yieldView button.market {
     font-size: 14px;
     padding: 14px;

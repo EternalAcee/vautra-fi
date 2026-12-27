@@ -14,6 +14,13 @@ import { blendPools } from "../web/preview/blend-pools.js";
 const usdcPools = blendPools
   .filter((p) => p.symbol === "USDC")
   .map((p) => p.id);
+const xlmPool = blendPools.find((p) => p.symbol === "XLM").id;
+const nativeXlm = Asset.native().contractId(Networks.TESTNET);
+export function blendAsset(pool, usdc) {
+  if (pool === xlmPool) return nativeXlm;
+  if (usdcPools.includes(pool)) return usdc;
+  throw Error("Choose a Blend pool.");
+}
 const WASM = "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e";
 const RATE_SCALE = 1_000_000_000_000n;
 const address = (id) => new Address(id).toScVal();
@@ -30,10 +37,7 @@ export async function readBlendPool(id, usdc) {
     },
     id,
   );
-  const asset =
-    market.symbol === "XLM"
-      ? Asset.native().contractId(Networks.TESTNET)
-      : usdc;
+  const asset = blendAsset(id, usdc);
   const reserve = pool.reserves.get(asset);
   if (
     pool.metadata.wasmHash !== WASM ||
@@ -134,7 +138,7 @@ async function poolPosition(client, pool, asset, owner) {
   ]);
   const { config, data, asset: underlying } = scValToNative(reserve);
   if (underlying !== asset || config.decimals !== 7 || data.b_rate <= 0n)
-    throw Error("Unexpected Blend USDC reserve.");
+    throw Error("Unexpected Blend reserve.");
   const shares = scValToNative(positions.retval).supply[config.index] ?? 0n;
   const total = (shares * data.b_rate) / RATE_SCALE;
   const deposited = await principal(
@@ -151,9 +155,10 @@ async function poolPosition(client, pool, asset, owner) {
   return { total, deposited, earned, shares, enabled: config.enabled };
 }
 
-export async function blendPosition(client, asset, owner, pool = usdcPools[0]) {
+export async function blendPosition(client, usdc, owner, pool) {
+  const asset = blendAsset(pool, usdc);
+  if (pool === xlmPool) return poolPosition(client, pool, asset, owner);
   const index = usdcPools.indexOf(pool);
-  if (index < 0) throw Error("Choose a USDC pool.");
   // The borrowed balance is shared across pools. Missing history blocks new
   // deposits, but must never prevent withdrawal from a readable position.
   const positions = await Promise.allSettled(
@@ -174,8 +179,8 @@ export async function blendPosition(client, asset, owner, pool = usdcPools[0]) {
 
 export async function submitBlend({
   client,
-  pool = usdcPools[0],
-  asset,
+  pool,
+  usdc,
   owner,
   wallet,
   current,
@@ -184,7 +189,7 @@ export async function submitBlend({
   all,
   status,
 }) {
-  if (!usdcPools.includes(pool)) throw Error("Choose a USDC pool.");
+  const asset = blendAsset(pool, usdc);
   const server = client.server;
   const [network, instance] = await Promise.all([
     server.getNetwork(),
@@ -268,10 +273,13 @@ export async function submitBlend({
           : "Confirmation unavailable. Check the transaction before retrying.";
       throw Object.assign(Error(msg), { hash: submittedHash });
     }
-    if (error.message?.startsWith("simulate submit"))
+    if (error.message?.startsWith("simulate submit")) {
+      if (pool === xlmPool && !withdraw && /balance|insufficient|minimum reserve/i.test(error.message))
+        throw Error("Leave some XLM for fees and your account minimum.");
       throw Error(
         "Blend could not process that amount. Check your balance and pool liquidity.",
       );
+    }
     throw error;
   }
 }

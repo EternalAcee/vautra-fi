@@ -14,18 +14,12 @@ function rate(value) {
   );
 }
 
-let guestSelection;
-export function mountPools(address, onChange) {
-  document.querySelector(".yieldView .pick")?.remove();
-  const key = "vautra:yield:pool:" + address;
-  let saved = guestSelection;
-  if (address) {
-    try {
-      saved ??= sessionStorage.getItem(key);
-    } catch {}
-    guestSelection = null;
-  }
-  let selected = blendPools.find((p) => p.id === saved) ?? blendPools[0];
+export function mountPools(onChange) {
+  // Wallet restoration can redraw the same view after the user taps a card.
+  const previous = document.querySelector(".yieldView .pick");
+  const pressed = previous?.querySelector('.market[aria-pressed="true"]');
+  let selected = blendPools.find((p) => p.id === pressed?.dataset.pool);
+  previous?.remove();
   const root = document.createElement("div");
   root.className = "pick";
   root.setAttribute("role", "group");
@@ -33,11 +27,11 @@ export function mountPools(address, onChange) {
   root.innerHTML = `
     <div class="choices"></div>
     <div class="pager"></div>
-    <div class="yielding" aria-live="polite">Yielding in: <b></b></div>`;
+    <div class="yielding" aria-live="polite">Select a pool to get started.</div>`;
   document.querySelector("#home").before(root);
   const strip = root.querySelector(".choices");
   const dots = root.querySelector(".pager");
-  const label = root.querySelector(".yielding b");
+  const label = root.querySelector(".yielding");
 
   function mark(index) {
     Array.from(dots.children).forEach((dot, i) =>
@@ -64,22 +58,17 @@ export function mountPools(address, onChange) {
     Array.from(strip.children).forEach((card, i) =>
       card.setAttribute("aria-pressed", blendPools[i] === selected),
     );
-    label.textContent = selected.symbol + " " + selected.name;
-  }
-  function remember() {
-    if (!address) {
-      guestSelection = selected.id;
-      return;
-    }
-    try {
-      sessionStorage.setItem(key, selected.id);
-    } catch {}
+    if (!selected) return;
+    const name = document.createElement("b");
+    name.textContent = selected.symbol + " " + selected.name;
+    label.replaceChildren("Yielding in: ", name);
   }
   blendPools.forEach((pool, i) => {
     const name = pool.symbol + " " + pool.name;
     const card = document.createElement("button");
     card.type = "button";
     card.className = "market";
+    card.dataset.pool = pool.id;
     card.title = name + " · " + pool.id;
     const coin =
       pool.symbol === "XLM"
@@ -87,7 +76,7 @@ export function mountPools(address, onChange) {
         : '<span class="coin-sm" aria-hidden="true">$</span>';
     card.innerHTML = `
       <span class="pooltop">${coin}
-        <span class="poolname">${name}</span>
+        <span class="poolname">${name}<span class="source">${pool.symbol === "XLM" ? "Wallet XLM" : "Borrowed USDC"}</span></span>
         <span class="pickstate" aria-hidden="true">
           <svg viewBox="0 0 16 16" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 8.3l3.4 3.5 7.4-7.6"/></svg>
         </span>
@@ -100,7 +89,6 @@ export function mountPools(address, onChange) {
       show(i);
       if (selected === pool) return;
       selected = pool;
-      remember();
       highlight();
       onChange();
     };
@@ -111,14 +99,13 @@ export function mountPools(address, onChange) {
     dot.onclick = () => show(i);
     dots.append(dot);
   });
-  if (saved) remember();
   highlight();
-  mark(blendPools.indexOf(selected));
+  mark(selected ? blendPools.indexOf(selected) : 0);
   // The vault stylesheet can finish loading after the page is restored.
   // Reveal the selected card when the carousel gets its mobile width.
   const layout = new ResizeObserver(() => {
     if (!root.isConnected) layout.disconnect();
-    else show(blendPools.indexOf(selected), false);
+    else if (selected) show(blendPools.indexOf(selected), false);
   });
   layout.observe(strip);
 
@@ -153,6 +140,9 @@ export function mountPools(address, onChange) {
   return {
     get selected() {
       return selected;
+    },
+    get coin() {
+      return strip.querySelector('[aria-pressed="true"] .coin-sm')?.cloneNode(true);
     },
     get connected() {
       return root.isConnected;
