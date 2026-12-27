@@ -163,15 +163,28 @@ export function walletPositions(client, usdc, owner) {
 
 // Read the actual settlement transfers. A full withdrawal request uses an
 // i128 sentinel and its payout can grow between preview and confirmation.
-export async function blendActivity(horizon, usdc, owner, units) {
+export async function walletActivity(horizon, usdc, owner, units, vault) {
+  const vaultId = address(vault).toXDR("base64");
+  const holder = address(owner).toXDR("base64");
+  const methods = new Map(["Deposit", "Borrow", "Repay", "Withdraw"].map(kind =>
+    [symbol(kind.toLowerCase()).toXDR("base64"), kind]));
   const submit = symbol("submit").toXDR("base64");
   const pools = new Map(blendPools.map(p => [address(p.id).toXDR("base64"), p]));
   const logs = [];
   let page = await horizon.operations().forAccount(owner).order("desc").limit(200).call();
   for (;;) {
     for (const op of page.records) {
-      if (!op.transaction_successful || op.type !== "invoke_host_function" ||
-          op.parameters?.[1]?.value !== submit) continue;
+      if (!op.transaction_successful || op.type !== "invoke_host_function") continue;
+      const [contract, method, user, amount] = op.parameters ?? [];
+      // The deployed vault takes (holder, amount, ...) in integer stroops.
+      if (contract?.value === vaultId) {
+        const k = methods.get(method?.value);
+        if (!k || user?.value !== holder || amount?.type !== "I128") continue;
+        const v = scValToNative(xdr.ScVal.fromXDR(amount.value, "base64"));
+        if (v > 0n) logs.push({ k, v, t: Date.parse(op.created_at), hash: op.transaction_hash });
+        continue;
+      }
+      if (method?.value !== submit) continue;
       const pool = pools.get(op.parameters[0].value);
       if (!pool) continue;
       for (const change of op.asset_balance_changes ?? []) {
@@ -187,7 +200,7 @@ export async function blendActivity(horizon, usdc, owner, units) {
         break;
       }
     }
-    if (page.records.length < 200 || logs.length >= 50) return logs.slice(0, 50);
+    if (page.records.length < 200 || logs.length >= 100) return logs.slice(0, 100);
     page = await page.next();
   }
 }

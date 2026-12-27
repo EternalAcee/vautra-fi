@@ -27,7 +27,7 @@ import {
 } from "stellar-confidential-token-sdk";
 import ids from "../testnet/deployment.json" with { type: "json" };
 import { prove } from "./proof.js";
-import { blendActivity, blendAsset, blendPosition, readBlendPool, submitBlend, walletPositions } from "./blend.js";
+import { walletActivity, blendAsset, blendPosition, readBlendPool, submitBlend, walletPositions } from "./blend.js";
 
 const networkPassphrase = Networks.TESTNET;
 const usdc = new Asset(
@@ -306,9 +306,12 @@ async function openWallet() {
   const bridge = new xBullWalletConnect();
   try {
     const address = await withPopupCheck(() => bridge.connect());
-    if (!address) throw Error("Connection declined in xBull.");
+    if (!address) throw Error("Wallet connection cancelled.");
     return createXBullWallet(address);
   } catch (error) {
+    // Closing the xBull popup completes its connection stream without a value.
+    if (error?.name === "EmptyError" || error?.message === "no elements in sequence")
+      throw Error("Wallet connection cancelled.");
     throw Error(error?.message || "Connection declined in xBull.");
   } finally {
     bridge.closeConnections();
@@ -724,7 +727,7 @@ async function readYield(address, pool) {
     blendPosition(client, ids.underlying, address, pool),
     publicBalance(address),
   ]);
-  return { ...position, wallet: balance.value, xlm: balance.xlm, hasTrustline: balance.hasTrustline };
+  return { ...position, wallet: balance.value, xlm: balance.xlm, hasTrustline: balance.hasTrustline, need: balance.need };
 }
 
 async function transactYield(address, kind, amount, all, status, pool) {
@@ -764,7 +767,7 @@ async function transactYield(address, kind, amount, all, status, pool) {
 window.gate = Object.freeze({
   readLiquidity,
   readYieldPositions: (owner) => walletPositions(client, ids.underlying, owner),
-  readYieldActivity: (owner) => blendActivity(horizon, usdc, owner, units),
+  readActivity: (owner) => walletActivity(horizon, usdc, owner, units, ids.vault),
   readWalletBalances: publicBalance,
   readYieldPool: (id) => readBlendPool(id, ids.underlying),
   readYield,

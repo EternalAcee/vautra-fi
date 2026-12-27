@@ -219,7 +219,8 @@ export function draw(opts = {}) {
         "</article>";
     } else {
       const restoring = window.restoringSession
-        ? '<div class="restore-note" role="status">Restoring session…</div>'
+        ? '<div class="restore-note" role="status">' +
+          (window.pos?.unavailable ? "Balances unavailable. Retrying every 10 seconds." : "Restoring session…") + "</div>"
         : "";
       html +=
         '<div class="summary">' +

@@ -1,5 +1,6 @@
 import { mountPools } from "./yield-cards.js";
 import { yieldReceipt } from "./blend-pools.js";
+import { updateWallet, watchWallet } from "./balances.js";
 
 // Reuse the Vault's markup and styles. All balances here are integer stroops.
 let refreshTimer;
@@ -69,15 +70,16 @@ export function renderYield() {
   function limit() {
     if (!position) return 0n;
     if (withdraw) return position.total;
+    if (account.walletUnavailable) return 0n;
     if (!position.enabled) return 0n;
-    if (isXlm()) return position.xlm;
+    if (isXlm()) return account.xlm;
     if (position.allocated === null) return 0n;
     const remaining = account.debt - position.allocated;
     return remaining < 0n
       ? 0n
-      : remaining < position.wallet
+      : remaining < account.wallet
         ? remaining
-        : position.wallet;
+        : account.wallet;
   }
 
   function amount() {
@@ -108,13 +110,15 @@ export function renderYield() {
     q("#funds").textContent = withdraw
       ? "Available to withdraw"
       : "Wallet balance";
-    q("#limit").textContent = position
-      ? unit(withdraw ? position.total : isXlm() ? position.xlm : position.wallet)
+    q("#limit").textContent = position && (withdraw || !account.walletUnavailable)
+      ? unit(withdraw ? position.total : isXlm() ? account.xlm : account.wallet)
       : "—";
     let message = "";
     if (position && !pending) {
       if (needsLoan())
         message = position.shares ? "Borrow USDC from your vault to deposit." : "";
+      else if (!withdraw && account.walletUnavailable)
+        message = "Balance unavailable. Retrying every 10 seconds.";
       else if (!withdraw && !position.enabled)
         message = "Blend deposits are paused.";
       else if (!withdraw && position.allocated === null)
@@ -122,7 +126,7 @@ export function renderYield() {
       else if (!available && !withdraw)
         message = isXlm()
           ? "No XLM in your wallet."
-          : position.wallet
+          : account.wallet
             ? "All borrowed USDC is deposited."
             : "No USDC in your wallet.";
       else if (input.value && (!n || n > available))
@@ -185,9 +189,9 @@ export function renderYield() {
     } else if (account.restoring) {
       pending = true;
       action.textContent = "Loading…";
-      q("#status").textContent = "Restoring wallet…";
+      q("#status").textContent = account.unavailable
+        ? "Balances unavailable. Retrying every 10 seconds." : "Restoring wallet…";
       update();
-      refreshTimer = setTimeout(refresh, 12000);
     } else refresh();
   }
 
@@ -210,9 +214,7 @@ export function renderYield() {
       );
       if (!active() || version !== revision) return;
       position = next;
-      account.wallet = next.wallet;
-      account.xlm = next.xlm;
-      account.hasTrustline = next.hasTrustline;
+      updateWallet(account, next);
       const exact = window.gate.formatExact(next.total);
       const rounded = ((next.total + 50000n) / 100000n) * 100000n;
       q("#balance").textContent = rounded
@@ -244,6 +246,7 @@ export function renderYield() {
         q("#debt").textContent =
           "—";
       q("#status").textContent = "Could not refresh your Blend position.";
+      refreshTimer = setTimeout(refresh, 10_000);
     } finally {
       if (active() && version === revision) {
         pending = false;
@@ -299,5 +302,6 @@ export function renderYield() {
       }
     }
   };
+  watchWallet(account, update);
   selectMarket();
 }

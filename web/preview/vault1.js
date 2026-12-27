@@ -1,3 +1,5 @@
+import { updateWallet, watchWallet } from "./balances.js";
+
 const money = (x) => window.formatClean(x),
   unit = (x) => money(x) + " USDC";
 let renderId = 0;
@@ -121,6 +123,19 @@ export function renderVault() {
   }
 
   function update() {
+    if (s.restoring || s.walletUnavailable) {
+      if (s.restoring) {
+        q("#balance").textContent = q("#debt").textContent = q("#available").textContent = "—";
+        q("#status").textContent = s.unavailable ? "Balances unavailable" : "Restoring session…";
+        creditEl.textContent = "—";
+        input.value = "";
+      }
+      q("#limit").textContent = "—";
+      input.disabled = q("#max").disabled = action.disabled = true;
+      action.textContent = "Review " + noun;
+      hint.textContent = s.restoring && !s.unavailable ? "" : "Balance unavailable. Retrying every 10 seconds.";
+      return;
+    }
     const amount = readAmount();
     if (borrow) {
       const rem = amount ? left - amount : left;
@@ -175,8 +190,20 @@ export function renderVault() {
       : money(max);
     update();
   };
+  function refreshWallet() {
+    if (deposit) max = s.wallet;
+    input.disabled = q("#max").disabled = borrow && !!capacity && !left;
+    q("#limit").textContent = borrow && capacity ? q("#available").textContent : unit(repay ? s.wallet : max);
+    update();
+    // Keep an open review in sync without touching a signing or success sheet.
+    if (m.open && !pending && !confirmed && m.querySelector(".big")) {
+      if (action.disabled) m.close();
+      else review(readAmount());
+    }
+  }
+  watchWallet(s, refreshWallet);
   update();
-  if (capacity && !repay) checkPool();
+  if (!s.restoring && capacity && !repay) checkPool();
 
   async function checkPool() {
     const available = q("#available");
@@ -254,7 +281,7 @@ export function renderVault() {
         throw Error("The connected wallet changed. Reconnect xBull.");
       if (!/^[a-f0-9]{64}$/i.test(result.hash))
         throw Error("Check your wallet activity before retrying.");
-      s.wallet = result.public;
+      updateWallet(s, result);
       s.coll = result.private;
       s.deposited = result.deposited;
       s.debt = result.debt;

@@ -1,5 +1,6 @@
 import { draw, coinLogos } from "./home1.js";
 import { blendPools, yieldReceipt } from "./blend-pools.js";
+import { watchWallet } from "./balances.js";
 
 const money = (x) => window.formatClean(x),
   unit = (x) => money(x) + " USDC";
@@ -8,6 +9,11 @@ const PRICE_CACHE_KEY = "vautra_wallet_prices_v2";
 const PRICE_TTL = 5 * 60 * 1000;
 let pendingPrices;
 let walletTimer;
+const MASK_KEY = "vautra_balances_hidden";
+let masked = false;
+try {
+  masked = localStorage.getItem(MASK_KEY) === "1";
+} catch {}
 
 function validPrices(prices) {
   return [prices?.USDC, prices?.XLM].every((p) => Number.isFinite(p) && p > 0);
@@ -95,6 +101,7 @@ function showWallet(card, account, masked) {
   </article>`);
   const earnings = card.nextElementSibling;
   if (masked) {
+    watchWallet(account);
     showEarnings(earnings, account, true);
     total.textContent = "••••";
     for (const { element } of rows) element.textContent = "••••";
@@ -102,8 +109,13 @@ function showWallet(card, account, masked) {
   }
 
   let prices = cachedPrices();
-  let balances = { USDC: account.wallet, XLM: account.xlm ?? 0n };
   function paint() {
+    if (account.walletUnavailable) {
+      total.textContent = "Unavailable";
+      for (const { element } of rows) element.textContent = "—";
+      return;
+    }
+    const balances = { USDC: account.wallet, XLM: account.xlm };
     let sum = 0n;
     for (const { symbol, element } of rows) {
       const amount = balances[symbol];
@@ -116,11 +128,9 @@ function showWallet(card, account, masked) {
     total.textContent = dollars(sum);
   }
 
-  let revision = 0;
   function refresh() {
     if (!card.isConnected) return;
     showEarnings(earnings, account, false);
-    const current = ++revision;
     walletTimer = setTimeout(refresh, 60000);
     if (!cachedPrices()) {
       pendingPrices ??= fetchPrices().finally(() => { pendingPrices = null; });
@@ -130,18 +140,9 @@ function showWallet(card, account, masked) {
         paint();
       });
     }
-    window.gate.readWalletBalances(account.address).then(({ value, xlm }) => {
-      if (!card.isConnected || current !== revision) return;
-      balances = { USDC: value, XLM: xlm };
-      paint();
-    }).catch(() => {}); // Keep the last wallet snapshot during a network outage.
   }
 
-  card.addEventListener("wallet-funded", () => {
-    ++revision;
-    balances = { USDC: account.wallet, XLM: account.xlm };
-    paint();
-  });
+  watchWallet(account, paint);
   paint();
   refresh();
 }
@@ -150,7 +151,6 @@ export function renderHome(opts = {}) {
   const s = window.pos || { wallet: 0n, coll: 0n, debt: 0n, logs: [] },
     guest = window.route.includes("guest"),
     go = window.go;
-  let masked = false;
 
   function sync() {
     clearTimeout(walletTimer);
@@ -159,11 +159,14 @@ export function renderHome(opts = {}) {
     const show = (x) => (guest ? "—" : masked ? "••••" : "$" + money(x));
     const card = q(".assets-card");
     if (card) {
-      if (!guest && !s.restoring) showWallet(card, s, masked);
+      if (s.restoring) {
+        q(".feature small").textContent = s.unavailable ? "Balance unavailable" : "Restoring session…";
+        if (s.unavailable) q(".summary h1").textContent = "Unavailable";
+      } else if (!guest) showWallet(card, s, masked);
       const featVal = q(".feature div:nth-child(3)");
       if (featVal)
         featVal.innerHTML =
-          show(s.coll) + "<small>Collateral</small>";
+          (s.restoring ? "—" : show(s.coll)) + "<small>Collateral</small>";
       all(".actions a").forEach((el, j) => {
         el.href = guest ? "#wallet" : "#" + ["Deposit", "Borrow", "Withdraw"][j];
       });
@@ -174,12 +177,17 @@ export function renderHome(opts = {}) {
       if (s.logs.length) paintActivity(panel);
       if (s.restoring) return;
       if (!s.logs.length) panel.textContent = "Loading activity…";
-      window.gate.readYieldActivity(s.address).then(entries => {
+      window.gate.readActivity(s.address).then(entries => {
         if (!panel.isConnected || window.pos !== s) return;
         // Prefer settled amounts over the wallet preview, especially for Max.
-        const hashes = new Set(entries.map(entry => entry.hash));
-        s.logs = [...entries, ...s.logs.filter(entry => !hashes.has(entry.hash))]
-          .sort((a, b) => b.t - a.t).slice(0, 50);
+        const hashes = new Set();
+        s.logs = [...entries, ...s.logs].filter(({ hash }) => {
+          if (!hash) return true;
+          if (hashes.has(hash)) return false;
+          hashes.add(hash);
+          return true;
+        })
+          .sort((a, b) => b.t - a.t).slice(0, 100);
         window.saveLogs(s.address, s.logs);
         if (s.logs.length) paintActivity(panel);
         else panel.textContent = "No activity yet.";
@@ -243,6 +251,7 @@ export function renderHome(opts = {}) {
   }
 
   function redraw() {
+    if (window.route !== "Home") watchWallet(window.pos);
     draw(opts);
     sync();
   }
@@ -257,6 +266,9 @@ export function renderHome(opts = {}) {
     }
     if (e.target.closest("[data-toggle-balance]")) {
       masked = !masked;
+      try {
+        localStorage.setItem(MASK_KEY, masked ? "1" : "0");
+      } catch {}
       return redraw();
     }
     // Let direct external tx links open normally in a new tab.

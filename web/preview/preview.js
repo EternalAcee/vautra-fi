@@ -1,6 +1,7 @@
 import { renderHome } from "./home2.js";
 import { renderVault } from "./vault1.js";
 import { renderYield } from "./yield.js";
+import { updateWallet } from "./balances.js";
 import { motion } from "./motion.js";
 
 const backIcon =
@@ -119,7 +120,7 @@ window.saveLogs = function (address, logs) {
     localStorage.setItem(
       LOGS_PREFIX + address,
       JSON.stringify(
-        (logs || []).slice(0, 50).map((item) => ({
+        (logs || []).slice(0, 100).map((item) => ({
           ...item,
           v: String(item.v ?? 0n),
           w: String(item.w ?? 0n),
@@ -300,7 +301,7 @@ window.addEventListener("hashchange", () => {
 });
 
 function needsFunding(p) {
-  if (!p) return false;
+  if (!p || p.restoring || p.walletUnavailable) return false;
   return !p.hasTrustline || (p.wallet ?? 0n) === 0n || (p.xlm ?? 0n) === 0n;
 }
 
@@ -373,11 +374,17 @@ window.fundsBox = function (opts = {}) {
       : "") +
     '<button type="button" class="funds-exit" id="fb-disconnect">Disconnect</button>';
 
+  let funding = false;
   const paintBalances = () => {
-    d.querySelector("#fb-vautra").textContent = formatUsd(window.pos.coll ?? 0n);
-    d.querySelector("#fb-usdc").textContent = formatUsd(window.pos.wallet ?? 0n);
-    d.querySelector("#fb-xlm").textContent = formatXlm(window.pos.xlm ?? 0n);
+    const s = window.pos;
+    const missing = s.restoring || s.walletUnavailable;
+    d.querySelector("#fb-vautra").textContent = s.restoring ? "—" : formatUsd(s.coll);
+    d.querySelector("#fb-usdc").textContent = missing ? "—" : formatUsd(s.wallet);
+    d.querySelector("#fb-xlm").textContent = missing ? "—" : formatXlm(s.xlm);
+    const fund = d.querySelector("#fb-fund");
+    if (fund) fund.disabled = missing || funding;
   };
+  d.addEventListener("balances", paintBalances);
   paintBalances();
 
   const statusEl = d.querySelector("#fb-status");
@@ -399,6 +406,8 @@ window.fundsBox = function (opts = {}) {
   if (fundBtn) {
     fundBtn.onclick = async () => {
       if (fundBtn.disabled) return;
+      const account = window.pos;
+      funding = true;
       fundBtn.disabled = true;
       statusEl.hidden = false;
       statusEl.className = "funds-status";
@@ -407,23 +416,21 @@ window.fundsBox = function (opts = {}) {
         const updated = await window.gate.fundTestnet((msg) => {
           statusEl.textContent = msg;
         });
-        window.pos.wallet = updated.public;
-        window.pos.xlm = updated.xlm ?? window.pos.xlm;
-        window.pos.hasTrustline = updated.hasTrustline ?? true;
+        if (account !== window.pos) return;
         window.pos.coll = updated.private;
         window.pos.deposited = updated.deposited;
         window.pos.debt = updated.debt;
-        window.pos.need = updated.need;
+        updateWallet(account, updated);
         window.pos.registered = updated.registered;
         paintBalances();
         statusEl.className = "funds-status ok";
         statusEl.textContent = "Testnet XLM & USDC funded.";
-        document.querySelector(".assets-card")?.dispatchEvent(new Event("wallet-funded"));
       } catch (err) {
         statusEl.className = "funds-status err";
         statusEl.textContent = err?.message || "Funding failed. Try again.";
       } finally {
-        fundBtn.disabled = false;
+        funding = false;
+        if (account === window.pos) paintBalances();
       }
     };
   }
@@ -452,47 +459,38 @@ window.accountBox = function () {
 
 // Soft auto-restore when /runtime/app.js finishes loading.
 function tryRestoreSavedSession() {
-  const saved = readSavedWallet();
-  if (!saved?.address) return;
+  const account = window.pos;
+  if (!account?.restoring) return;
+  function redraw() {
+    if (window.route === "Yield") renderYield();
+    else if (VAULT_ROUTES.includes(window.route)) renderVault();
+    else renderHome({ inPlaceIntro: false });
+  }
   let attempts = 0;
   const run = async () => {
-    if (!window.gate?.restoreSession) {
-      if (++attempts < 40) return setTimeout(run, 100);
-      window.restoringSession = false;
-      if (window.pos) window.pos.restoring = false;
-      document.querySelector(".restore-note")?.remove();
+    if (window.pos !== account) return;
+    if (!window.gate?.restoreSession && ++attempts < 40) return setTimeout(run, 100);
+    let snap;
+    try {
+      snap = await window.gate?.restoreSession(account.address, { interactive: false });
+    } catch {}
+    if (window.pos !== account) return;
+    if (!snap) {
+      setTimeout(run, 10_000);
+      if (!account.unavailable) {
+        account.unavailable = true;
+        redraw();
+      }
       return;
     }
-    try {
-      const snap = await window.gate.restoreSession(saved.address, {
-        interactive: false,
-      });
-      if (snap && window.pos?.address === saved.address) {
-        window.pos.wallet = snap.public;
-        window.pos.xlm = snap.xlm ?? 0n;
-        window.pos.hasTrustline = snap.hasTrustline ?? true;
-        window.pos.coll = snap.private;
-        window.pos.deposited = snap.deposited;
-        window.pos.debt = snap.debt;
-        window.pos.need = snap.need;
-        window.pos.registered = snap.registered;
-        window.pos.restoring = false;
-        window.restoringSession = false;
-        // Re-render current route seamlessly without jumping or flashing.
-        if (window.route === "Yield") {
-          renderYield();
-        } else if (VAULT_ROUTES.includes(window.route)) {
-          document.querySelector(".tabs").innerHTML = "";
-          renderVault();
-        } else {
-          renderHome({ inPlaceIntro: false });
-        }
-      }
-    } catch {
-      window.restoringSession = false;
-      if (window.pos) window.pos.restoring = false;
-      document.querySelector(".restore-note")?.remove();
-    }
+    Object.assign(account, {
+      wallet: snap.public, xlm: snap.xlm, hasTrustline: snap.hasTrustline,
+      coll: snap.private, deposited: snap.deposited, debt: snap.debt,
+      need: snap.need, registered: snap.registered, restoring: false, unavailable: false,
+    });
+    window.restoringSession = false;
+    document.querySelector("#fundsBox")?.dispatchEvent(new Event("balances"));
+    redraw();
   };
   run();
 }
