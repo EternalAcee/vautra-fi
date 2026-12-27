@@ -41,8 +41,10 @@ export function renderYield() {
   q("#wallet").onclick = () =>
     account ? window.accountBox() : window.go("wallet");
   const copy = q("#copyAddr");
-  copy.hidden = !account;
-  copy.onclick = () => window.copyAddress(copy);
+  if (copy) {
+    copy.hidden = !account;
+    copy.onclick = () => window.copyAddress(copy);
+  }
   const tabs = q(".tabs");
   tabs.innerHTML =
     '<button type="button">Deposit</button><button type="button">Withdraw</button>';
