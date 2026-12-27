@@ -292,8 +292,14 @@ export async function submitBlend({
       return signedTxXdr;
     },
   };
+  // Blend can accrue interest between simulation and execution. Scope the
+  // extra CPU budget to this invocation, leaving vault calls and reads alone.
+  const blendClient = Object.create(client);
+  blendClient.server = Object.create(server);
+  blendClient.server.simulateTransaction = (tx) =>
+    server.simulateTransaction(tx, { cpuInstructions: 500_000 });
   try {
-    const result = await client.invoke(
+    const result = await blendClient.invoke(
       pool,
       "submit",
       [user, user, user, xdr.ScVal.scvVec([request])],
