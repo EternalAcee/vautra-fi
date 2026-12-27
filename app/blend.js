@@ -214,6 +214,63 @@ export async function blendPosition(client, usdc, owner, pool) {
   return { ...selected.value, allocated };
 }
 
+// A second call in the same ledger can skip Blend's reward writes. When
+// the call lands in the next ledger, active rewards need writable entries.
+function readOnlyRewards(sim, pool) {
+  if (!sim.result || !sim.transactionData) return null;
+  const footprint = sim.transactionData.build().resources().footprint();
+  const matches = (key, name) => {
+    if (key.switch().name !== "contractData") return false;
+    const data = key.contractData();
+    const tag = data.key().switch().name === "scvVec" && data.key().vec()?.[0];
+    return tag && scValToNative(tag) === name &&
+      Address.fromScAddress(data.contract()).toString() === pool;
+  };
+  const rewards = footprint.readOnly().find(key => matches(key, "EmisData"));
+  // Reserves without rewards look up EmisData but never access UserEmis.
+  return rewards && [...footprint.readOnly(), ...footprint.readWrite()]
+    .some(key => matches(key, "UserEmis")) ? rewards : null;
+}
+
+async function simulateBlend(server, tx, pool) {
+  const simulate = () => server.simulateTransaction(tx, { cpuInstructions: 500_000 });
+  let sim = await simulate();
+  const key = readOnlyRewards(sim, pool);
+  if (!key) return sim;
+
+  const timeout = new Error("Could not verify Blend rewards in time. Nothing was submitted.");
+  const deadline = performance.now() + 7000;
+  let timer;
+  async function check() {
+    const { entries, latestLedger } = await server.getLedgerEntries(key);
+    const entry = entries[0];
+    if (entry && entry.lastModifiedLedgerSeq <= sim.latestLedger) {
+      const data = scValToNative(entry.val.contractData().val());
+      if (data.eps === 0n || data.last_time >= data.expiration) return sim;
+    }
+    let ledger = latestLedger;
+    while (performance.now() < deadline) {
+      if (ledger > sim.latestLedger) {
+        sim = await simulate();
+        if (performance.now() >= deadline) throw timeout;
+        if (!readOnlyRewards(sim, pool)) return sim;
+      }
+      await new Promise(resolve => setTimeout(resolve, 600));
+      if (performance.now() >= deadline) throw timeout;
+      ledger = (await server.getLatestLedger()).sequence;
+    }
+    throw timeout;
+  }
+  try {
+    return await Promise.race([
+      check(),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(timeout), 7000); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function submitBlend({
   client,
   pool,
@@ -296,8 +353,7 @@ export async function submitBlend({
   // extra CPU budget to this invocation, leaving vault calls and reads alone.
   const blendClient = Object.create(client);
   blendClient.server = Object.create(server);
-  blendClient.server.simulateTransaction = (tx) =>
-    server.simulateTransaction(tx, { cpuInstructions: 500_000 });
+  blendClient.server.simulateTransaction = (tx) => simulateBlend(server, tx, pool);
   try {
     const result = await blendClient.invoke(
       pool,
