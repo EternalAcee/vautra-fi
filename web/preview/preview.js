@@ -254,8 +254,24 @@ window.go = function (route, returning = false, opts = {}) {
 
   const inVault = VAULT_ROUTES.includes(next);
   const inYield = next === "Yield" || next === "Yield-guest";
-  document.getElementById("homeStyle").media = inVault || inYield ? "not all" : "all";
-  document.getElementById("vaultStyle").media = inVault || inYield ? "all" : "not all";
+  const useVaultStyle = inVault || inYield;
+  const homeStyle = document.getElementById("homeStyle");
+  const vaultStyle = document.getElementById("vaultStyle");
+  const incoming = useVaultStyle ? vaultStyle : homeStyle;
+  const outgoing = useVaultStyle ? homeStyle : vaultStyle;
+
+  // Enable incoming stylesheet first and wait for it to load before disabling the old one,
+  // preventing any white/unstyled frame on mobile Safari.
+  incoming.media = "all";
+  const finishSwap = () => {
+    if (window.route === next) outgoing.media = "not all";
+  };
+  if (incoming.sheet) {
+    finishSwap();
+  } else {
+    incoming.addEventListener("load", finishSwap, { once: true });
+    setTimeout(finishSwap, 150);
+  }
 
   if (inYield) {
     document.body.onclick = null;
