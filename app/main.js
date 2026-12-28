@@ -681,30 +681,35 @@ async function fundTestnet(status = () => {}) {
     busy = false;
   }
 }
+function balanceRead(request) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Error("Balance read timed out.")), 9000);
+  });
+  return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+}
 async function syncPublicOnly(address) {
-  const [balance, raw] = await Promise.all([
-    publicBalance(address),
-    client.simulate(ids.vault, "position", [new Address(address).toScVal()]),
+  // A temporary RPC failure must not hide valid Horizon balances (or vice versa).
+  const [wallet, vault] = await Promise.allSettled([
+    balanceRead(publicBalance(address)),
+    balanceRead(client.simulate(ids.vault, "position", [new Address(address).toScVal()])),
   ]);
-  const { deposited, debt } = scValToNative(raw);
-  return {
-    address,
-    public: balance.value,
-    xlm: balance.xlm,
-    hasTrustline: balance.hasTrustline,
-    deposited,
-    debt,
-    need: balance.need,
-    private: deposited,
-    registered: deposited > 0n || debt > 0n,
-    partial: true,
-  };
+  const snapshot = { address, partial: true };
+  if (wallet.status === "fulfilled") {
+    const { value, xlm, hasTrustline, need } = wallet.value;
+    Object.assign(snapshot, { public: value, xlm, hasTrustline, need });
+  }
+  if (vault.status === "fulfilled") {
+    const { deposited, debt } = scValToNative(vault.value);
+    Object.assign(snapshot, { deposited, debt, private: deposited,
+      registered: deposited > 0n || debt > 0n });
+  }
+  return snapshot;
 }
 async function restoreSession(address, { interactive = false, status = () => {} } = {}) {
   if (!address || busy) return null;
   if (!interactive) {
     // Immediate non-intrusive read-only restore on reload (never pops up iOS dialog unexpectedly).
-    const snapshot = await syncPublicOnly(address);
     session = {
       address,
       keys: null,
@@ -712,7 +717,7 @@ async function restoreSession(address, { interactive = false, status = () => {} 
       wallet: createXBullWallet(address),
       partial: true,
     };
-    return snapshot;
+    return syncPublicOnly(address);
   }
   busy = true;
   try {
@@ -768,9 +773,9 @@ window.gate = Object.freeze({
   readLiquidity,
   readYieldPositions: (owner) => walletPositions(client, ids.underlying, owner),
   readActivity: (owner) => walletActivity(horizon, usdc, owner, units, ids.vault),
-  readWalletBalances: publicBalance,
+  readBalances: syncPublicOnly,
   readYieldPool: (id) => readBlendPool(id, ids.underlying),
-  readYield,
+  readYield: (owner, pool) => blendPosition(client, ids.underlying, owner, pool),
   transactYield,
   connect,
   restoreSession,

@@ -1,14 +1,18 @@
 import { draw, coinLogos } from "./home1.js";
 import { blendPools, yieldReceipt } from "./blend-pools.js";
-import { watchWallet } from "./balances.js";
+import { tokenAmount, watchWallet } from "./balances.js";
 
 const money = (x) => window.formatClean(x),
   unit = (x) => money(x) + " USDC";
 
 const PRICE_CACHE_KEY = "vautra_wallet_prices_v2";
-const PRICE_TTL = 5 * 60 * 1000;
+const PRICE_TTL = 60_000;
 let pendingPrices;
 let walletTimer;
+let repaintPrices;
+window.addEventListener("storage", (event) => {
+  if (event.key === PRICE_CACHE_KEY) repaintPrices?.();
+});
 const MASK_KEY = "vautra_balances_hidden";
 let masked = false;
 try {
@@ -19,10 +23,10 @@ function validPrices(prices) {
   return [prices?.USDC, prices?.XLM].every((p) => Number.isFinite(p) && p > 0);
 }
 
-function cachedPrices() {
+function cachedPrices(ttl = PRICE_TTL) {
   try {
-    const entry = JSON.parse(sessionStorage.getItem(PRICE_CACHE_KEY));
-    if (validPrices(entry?.prices) && Date.now() - entry.ts < PRICE_TTL)
+    const entry = JSON.parse(localStorage.getItem(PRICE_CACHE_KEY));
+    if (validPrices(entry?.prices) && Date.now() - entry.ts < ttl)
       return entry.prices;
   } catch {}
   return null;
@@ -38,7 +42,7 @@ async function fetchPrices() {
   const prices = { USDC: data["usd-coin"]?.usd, XLM: data.stellar?.usd };
   if (!validPrices(prices)) throw Error("Invalid prices");
   try {
-    sessionStorage.setItem(PRICE_CACHE_KEY, JSON.stringify({ ts: Date.now(), prices }));
+    localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify({ ts: Date.now(), prices }));
   } catch {}
   return prices;
 }
@@ -70,7 +74,7 @@ function yieldAmount(n) {
   return whole + "." + (fraction || "").padEnd(2, "0");
 }
 
-const yieldPosCache = new Map();
+
 function paintEarningsRows(card, results, masked) {
   const rows = results.map((result, index) => {
     const { symbol, name } = blendPools[index];
@@ -91,11 +95,12 @@ function paintEarningsRows(card, results, masked) {
 }
 
 async function showEarnings(card, account, masked) {
-  const cached = yieldPosCache.get(account.address);
+  if (account.restoring || !window.gate) return;
+  const cached = account.yieldRows;
   if (cached) paintEarningsRows(card, cached, masked);
   const results = await window.gate.readYieldPositions(account.address);
-  yieldPosCache.set(account.address, results);
   if (!card.isConnected || window.pos !== account) return;
+  account.yieldRows = results;
   paintEarningsRows(card, results, masked);
 }
 
@@ -123,8 +128,13 @@ function showWallet(card, account, masked) {
     return;
   }
 
-  let prices = cachedPrices() || (account.isDemo ? { USDC: 1, XLM: 0.115 } : null);
+  let prices = account.isDemo ? { USDC: 1, XLM: 0.115 } : cachedPrices();
   function paint() {
+    if (!card.isConnected || window.pos !== account) return;
+    const feature = document.querySelector(".feature div:nth-child(3)");
+    feature.innerHTML = (account.unavailable ? "—" : "$" + tokenAmount(account.coll)) + "<small>Collateral</small>";
+    document.querySelector(".feature small").textContent = account.unavailable
+      ? "Balance unavailable" : account.coll ? "Borrow up to 50%" : "Deposit USDC to get started";
     if (account.walletUnavailable) {
       total.textContent = "Unavailable";
       for (const { element } of rows) element.textContent = "—";
@@ -151,18 +161,35 @@ function showWallet(card, account, masked) {
       return;
     }
     showEarnings(earnings, account, false);
-    walletTimer = setTimeout(refresh, 60000);
-    if (!cachedPrices()) {
+    walletTimer = setTimeout(refresh, PRICE_TTL);
+    const latest = cachedPrices();
+    if (latest) {
+      prices = latest;
+      paint();
+    } else {
       pendingPrices ??= fetchPrices().finally(() => { pendingPrices = null; });
       pendingPrices.catch(() => null).then((rates) => {
         if (!card.isConnected) return;
-        prices = rates;
+        prices = rates || cachedPrices(5 * 60_000);
+        if (!rates) {
+          clearTimeout(walletTimer);
+          walletTimer = setTimeout(refresh, 10_000);
+        }
         paint();
       });
     }
   }
 
-  if (!account.isDemo) watchWallet(account, paint);
+  if (!account.isDemo) {
+    watchWallet(account, paint);
+    repaintPrices = () => {
+      const latest = cachedPrices();
+      if (latest && card.isConnected) {
+        prices = latest;
+        paint();
+      }
+    };
+  }
   paint();
   refresh();
 }
@@ -174,19 +201,20 @@ export function renderHome(opts = {}) {
 
   function sync() {
     clearTimeout(walletTimer);
+    repaintPrices = null;
     const q = (x) => document.querySelector(x),
       all = (x) => [...document.querySelectorAll(x)];
-    const show = (x) => (guest ? "—" : masked ? "••••" : "$" + money(x));
+    const show = (x) => (guest ? "—" : masked ? "••••" : "$" + tokenAmount(x));
     const card = q(".assets-card");
     if (card) {
-      if (s.restoring) {
+      if (s.restoring && (!s.hasSnapshot || s.unavailable)) {
         q(".feature small").textContent = s.unavailable ? "Balance unavailable" : "Restoring session…";
         if (s.unavailable) q(".summary h1").textContent = "Unavailable";
       } else if (!guest) showWallet(card, s, masked);
       const featVal = q(".feature div:nth-child(3)");
       if (featVal)
         featVal.innerHTML =
-          (s.restoring ? "—" : show(s.coll)) + "<small>Collateral</small>";
+          ((s.restoring && !s.hasSnapshot) || s.unavailable ? "—" : show(s.coll)) + "<small>Collateral</small>";
       all(".actions a").forEach((el, j) => {
         el.href = guest ? "#wallet" : "#" + ["Deposit", "Borrow", "Withdraw"][j];
       });
@@ -281,7 +309,7 @@ export function renderHome(opts = {}) {
   }
 
   function redraw() {
-    if (window.route !== "Home") watchWallet(window.pos);
+    if (window.route !== "Home" || window.pos?.restoring) watchWallet(window.pos);
     draw(opts);
     sync();
   }

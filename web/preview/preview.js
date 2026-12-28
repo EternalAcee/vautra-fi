@@ -1,7 +1,7 @@
 import { renderHome } from "./home2.js";
 import { renderVault } from "./vault1.js";
 import { renderYield } from "./yield.js";
-import { updateWallet } from "./balances.js";
+import { readSnapshot, saveSnapshot, updateWallet, refreshBalances, stopBalances, tokenAmount } from "./balances.js";
 import { motion } from "./motion.js";
 
 const backIcon =
@@ -176,43 +176,6 @@ function normalizeRoute(raw) {
   return "";
 }
 
-const SNAPSHOT_PREFIX = "vautra_snap:";
-function readSnapshot(address) {
-  if (!address) return null;
-  try {
-    const s = JSON.parse(sessionStorage.getItem(SNAPSHOT_PREFIX + address) || "null");
-    if (!s) return null;
-    return {
-      wallet: BigInt(s.wallet || 0),
-      xlm: BigInt(s.xlm || 0),
-      hasTrustline: s.hasTrustline !== false,
-      coll: BigInt(s.coll || 0),
-      deposited: BigInt(s.deposited || 0),
-      debt: BigInt(s.debt || 0),
-      registered: !!s.registered,
-    };
-  } catch {
-    return null;
-  }
-}
-function saveSnapshot(account) {
-  if (!account?.address || account.isDemo) return;
-  try {
-    sessionStorage.setItem(
-      SNAPSHOT_PREFIX + account.address,
-      JSON.stringify({
-        wallet: String(account.wallet ?? 0n),
-        xlm: String(account.xlm ?? 0n),
-        hasTrustline: account.hasTrustline !== false,
-        coll: String(account.coll ?? 0n),
-        deposited: String(account.deposited ?? 0n),
-        debt: String(account.debt ?? 0n),
-        registered: !!account.registered,
-      }),
-    );
-  } catch {}
-}
-
 function resolveInitialRoute() {
   const fromHash = normalizeRoute(location.hash);
   const savedWallet = readSavedWallet();
@@ -229,7 +192,7 @@ function resolveInitialRoute() {
       debt: snap?.debt ?? 0n,
       registered: snap?.registered ?? false,
       logs: loadLogs(savedWallet.address),
-      restoring: !snap,
+      restoring: true, hasSnapshot: !!snap, hasWallet: !!snap, hasVault: !!snap,
     };
     window.restoringSession = !snap;
     if (fromHash && !INTRO_ROUTES.includes(fromHash) && fromHash !== "wallet")
@@ -336,7 +299,7 @@ window.addEventListener("hashchange", () => {
 });
 
 function needsFunding(p) {
-  if (!p || p.restoring || p.walletUnavailable) return false;
+  if (!p || p.restoring || p.walletUnavailable || p.unavailable) return false;
   return !p.hasTrustline || (p.wallet ?? 0n) === 0n || (p.xlm ?? 0n) === 0n;
 }
 
@@ -388,6 +351,7 @@ window.connect = async function (status) {
   window.restoringSession = false;
   window.pos = {
     address: account.address,
+    hasWallet: true, hasVault: true,
     need: account.need,
     wallet: account.public,
     xlm: account.xlm ?? 0n,
@@ -409,17 +373,14 @@ window.connect = async function (status) {
 
 window.addEventListener("vautra-wallet-disconnected", () => {
   if (!window.pos) return;
+  stopBalances(window.pos);
   window.pos = null;
   window.restoringSession = false;
   window.go("wallet");
 });
 
-function formatXlm(n = 0n) {
-  return window.formatClean(n);
-}
-
 function formatUsd(n = 0n) {
-  return "$" + window.formatClean(n);
+  return "$" + tokenAmount(n);
 }
 
 window.fundsBox = function (opts = {}) {
@@ -452,12 +413,12 @@ window.fundsBox = function (opts = {}) {
   let funding = false;
   const paintBalances = () => {
     const s = window.pos;
-    const missing = s.restoring || s.walletUnavailable;
-    d.querySelector("#fb-vautra").textContent = s.restoring ? "—" : formatUsd(s.coll);
-    d.querySelector("#fb-usdc").textContent = missing ? "—" : formatUsd(s.wallet);
-    d.querySelector("#fb-xlm").textContent = missing ? "—" : formatXlm(s.xlm);
+    const missing = (!s.hasWallet && s.restoring) || s.walletUnavailable;
+    d.querySelector("#fb-vautra").textContent = (s.restoring && !s.hasVault || s.unavailable) ? "—" : formatUsd(s.coll);
+    d.querySelector("#fb-usdc").textContent = missing ? "—" : tokenAmount(s.wallet) + " USDC";
+    d.querySelector("#fb-xlm").textContent = missing ? "—" : tokenAmount(s.xlm);
     const fund = d.querySelector("#fb-fund");
-    if (fund) fund.disabled = missing || funding;
+    if (fund) fund.disabled = missing || s.restoring || s.unavailable || funding;
   };
   d.addEventListener("balances", paintBalances);
   paintBalances();
@@ -492,11 +453,7 @@ window.fundsBox = function (opts = {}) {
           statusEl.textContent = msg;
         });
         if (account !== window.pos) return;
-        window.pos.coll = updated.private;
-        window.pos.deposited = updated.deposited;
-        window.pos.debt = updated.debt;
         updateWallet(account, updated);
-        window.pos.registered = updated.registered;
         paintBalances();
         statusEl.className = "funds-status ok";
         statusEl.textContent = "Testnet XLM & USDC funded.";
@@ -517,6 +474,7 @@ window.fundsBox = function (opts = {}) {
     try {
       localStorage.removeItem(SESSION_KEY);
     } catch {}
+    stopBalances(window.pos);
     window.pos = null;
     window.lastBorrowDone = false;
     window.restoringSession = false;
@@ -532,52 +490,27 @@ window.accountBox = function () {
   window.fundsBox();
 };
 
-// Soft auto-restore when /runtime/app.js finishes loading.
-function tryRestoreSavedSession() {
-  const account = window.pos;
-  if (!account || account.isDemo) return;
-  function redraw() {
-    if (window.route === "Yield") renderYield();
-    else if (VAULT_ROUTES.includes(window.route)) renderVault();
-    else renderHome({ inPlaceIntro: false });
-  }
-  let attempts = 0;
-  const run = async () => {
-    if (window.pos !== account) return;
-    if (!window.gate?.restoreSession && ++attempts < 40) return setTimeout(run, 100);
-    let snap;
-    try {
-      snap = await window.gate?.restoreSession(account.address, { interactive: false });
-    } catch {}
-    if (window.pos !== account) return;
-    if (!snap) {
-      setTimeout(run, 10_000);
-      if (account.restoring && !account.unavailable) {
-        account.unavailable = true;
-        redraw();
-      }
-      return;
-    }
-    const hadSnapshot = !account.restoring;
-    const changed =
-      account.wallet !== snap.public ||
-      account.xlm !== snap.xlm ||
-      account.coll !== snap.private ||
-      account.deposited !== snap.deposited ||
-      account.debt !== snap.debt;
-    Object.assign(account, {
-      wallet: snap.public, xlm: snap.xlm, hasTrustline: snap.hasTrustline,
-      coll: snap.private, deposited: snap.deposited, debt: snap.debt,
-      need: snap.need, registered: snap.registered, restoring: false, unavailable: false,
-    });
-    saveSnapshot(account);
-    window.restoringSession = false;
-    document.querySelector("#fundsBox")?.dispatchEvent(new Event("balances"));
-    if (!hadSnapshot || changed) redraw();
-  };
-  run();
-}
+// The cached view can paint before the asynchronous wallet module loads.
+window.addEventListener("vautra-restored", () => {
+  if (window.route === "Yield") renderYield();
+  else if (VAULT_ROUTES.includes(window.route)) renderVault();
+  else renderHome({ inPlaceIntro: false });
+});
 
 const initialRoute = resolveInitialRoute();
 window.go(initialRoute, false, { replace: true });
-if (readSavedWallet()) tryRestoreSavedSession();
+if (window.pos?.restoring) {
+  const account = window.pos;
+  const start = () => {
+    if (account !== window.pos) return;
+    if (window.gate) return refreshBalances(account);
+    account.unavailable = true;
+    window.dispatchEvent(new Event("vautra-restored"));
+  };
+  const runtime = document.querySelector('script[src="/runtime/app.js"]');
+  if (window.gate || document.readyState === "complete" || !runtime) start();
+  else {
+    runtime.addEventListener("load", start, { once: true });
+    window.addEventListener("load", () => { if (!window.gate) start(); }, { once: true });
+  }
+}

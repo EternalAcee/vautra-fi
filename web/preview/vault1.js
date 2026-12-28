@@ -1,6 +1,6 @@
-import { updateWallet, watchWallet } from "./balances.js";
+import { tokenAmount, updateWallet, watchWallet } from "./balances.js";
 
-const money = (x) => window.formatClean(x),
+const money = tokenAmount,
   unit = (x) => money(x) + " USDC";
 let renderId = 0;
 
@@ -25,7 +25,9 @@ export function renderVault() {
     keys = ["Deposit", "Borrow", "Repay", "Withdraw"],
     i = keys.indexOf(k),
     noun = ["deposit", "loan", "repayment", "withdrawal"][i],
-    capacity = s.deposited / 2n - s.debt > 0n ? s.deposited / 2n - s.debt : 0n,
+    deposited = s.deposited, debt = s.debt, collateral = s.coll,
+    unavailable = s.unavailable,
+    capacity = deposited / 2n - debt > 0n ? deposited / 2n - debt : 0n,
     current = ++renderId;
   let left = 0n;
   let max = [s.wallet, left, s.debt, s.debt ? 0n : s.coll][i];
@@ -123,14 +125,14 @@ export function renderVault() {
   }
 
   function update() {
-    if (s.restoring || s.walletUnavailable) {
-      if (s.restoring) {
+    if (s.restoring || s.walletUnavailable || s.unavailable) {
+      if ((s.restoring && !s.hasSnapshot) || s.unavailable) {
         q("#balance").textContent = q("#debt").textContent = q("#available").textContent = "—";
         q("#status").textContent = s.unavailable ? "Balances unavailable" : "Restoring session…";
         creditEl.textContent = "—";
         input.value = "";
       }
-      q("#limit").textContent = "—";
+      if (!s.hasSnapshot || s.walletUnavailable || s.unavailable) q("#limit").textContent = "—";
       input.disabled = q("#max").disabled = action.disabled = true;
       action.textContent = "Review " + noun;
       hint.textContent = s.restoring && !s.unavailable ? "" : "Balance unavailable. Retrying every 10 seconds.";
@@ -191,6 +193,13 @@ export function renderVault() {
     update();
   };
   function refreshWallet() {
+    if (s.restoring || pending || confirmed) return;
+    if (deposited !== s.deposited || debt !== s.debt || collateral !== s.coll ||
+        unavailable !== s.unavailable) {
+      if (m.open && m.querySelector(".big")) m.close();
+      renderVault();
+      return;
+    }
     if (deposit) max = s.wallet;
     input.disabled = q("#max").disabled = borrow && !!capacity && !left;
     q("#limit").textContent = borrow && capacity ? q("#available").textContent : unit(repay ? s.wallet : max);
@@ -203,7 +212,7 @@ export function renderVault() {
   }
   watchWallet(s, refreshWallet);
   update();
-  if (!s.restoring && capacity && !repay) checkPool();
+  if (!s.restoring && !s.unavailable && capacity && !repay) checkPool();
 
   async function checkPool() {
     const available = q("#available");
@@ -282,10 +291,6 @@ export function renderVault() {
       if (!/^[a-f0-9]{64}$/i.test(result.hash))
         throw Error("Check your wallet activity before retrying.");
       updateWallet(s, result);
-      s.coll = result.private;
-      s.deposited = result.deposited;
-      s.debt = result.debt;
-      s.registered = result.registered;
       s.logs.unshift({
         k,
         v: amount,
@@ -298,6 +303,7 @@ export function renderVault() {
       window.saveLogs?.(s.address, s.logs);
       if (borrow) window.lastBorrowDone = true;
       confirmed = true;
+      if (m.isConnected && window.pos === s) renderVault();
       sheet(
         head +
           '<h2 class="successTitle"><svg class=done viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4"><circle cx="32" cy="32" r="29"/><path d="M17 32l10 10 20-20" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>' +

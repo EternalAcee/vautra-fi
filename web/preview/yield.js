@@ -1,10 +1,9 @@
 import { mountPools } from "./yield-cards.js";
 import { yieldReceipt } from "./blend-pools.js";
-import { updateWallet, watchWallet } from "./balances.js";
+import { refreshAfterYield, watchWallet } from "./balances.js";
 
 // Reuse the Vault's markup and styles. All balances here are integer stroops.
 let refreshTimer;
-const positionCache = new Map();
 
 export function renderYield() {
   clearTimeout(refreshTimer);
@@ -16,7 +15,7 @@ export function renderYield() {
   const pools = mountPools(selectMarket);
   const isXlm = () => pools.selected?.symbol === "XLM";
   const unit = (n) => n === null ? "—" : window.gate.formatExact(n) + " " + pools.selected.symbol;
-  const needsLoan = () => pools.selected?.symbol === "USDC" && account?.debt === 0n && !account.restoring && !withdraw;
+  const needsLoan = () => pools.selected?.symbol === "USDC" && account?.debt === 0n && !account.restoring && !account.unavailable && !withdraw;
   const active = () => pools.connected && window.pos === account;
   let position,
     withdraw = false,
@@ -76,6 +75,7 @@ export function renderYield() {
     if (account.walletUnavailable) return 0n;
     if (!position.enabled) return 0n;
     if (isXlm()) return account.xlm;
+    if (account.unavailable) return 0n;
     if (position.allocated === null) return 0n;
     const remaining = account.debt - position.allocated;
     return remaining < 0n
@@ -120,7 +120,7 @@ export function renderYield() {
     if (position && !pending) {
       if (needsLoan())
         message = position.shares ? "Borrow USDC from your vault to deposit." : "";
-      else if (!withdraw && account.walletUnavailable)
+      else if (!withdraw && (account.walletUnavailable || (!isXlm() && account.unavailable)))
         message = "Balance unavailable. Retrying every 10 seconds.";
       else if (!withdraw && !position.enabled)
         message = "Blend deposits are paused.";
@@ -181,7 +181,7 @@ export function renderYield() {
     q("#pair").classList.remove("precise");
     const summaryCard = q(".summary-card");
     const cacheKey = account && market ? account.address + ":" + market.id : "";
-    const cached = cacheKey ? positionCache.get(cacheKey) : null;
+    const cached = cacheKey && !account.restoring ? account.positions?.get(cacheKey) : null;
     if (cached) {
       position = cached;
       paintPosition(cached);
@@ -256,8 +256,8 @@ export function renderYield() {
       );
       if (!active() || version !== revision) return;
       position = next;
-      positionCache.set(account.address + ":" + pools.selected.id, next);
-      updateWallet(account, next);
+      account.positions ??= new Map();
+      account.positions.set(account.address + ":" + pools.selected.id, next);
       summaryCard?.classList.remove("is-loading");
       paintPosition(next);
       refreshTimer = setTimeout(refresh, 30000);
@@ -313,9 +313,12 @@ export function renderYield() {
         });
         window.saveLogs(account.address, account.logs);
       }
+      account.positions?.clear();
+      account.yieldRows = null;
       notice(withdraw ? "Withdrawal confirmed" : "Deposit confirmed", hash);
       useMax = false;
       input.value = "";
+      await refreshAfterYield(account);
     } catch (error) {
       notice(error.message || "Blend transaction not confirmed.", error.hash);
     } finally {
@@ -328,6 +331,12 @@ export function renderYield() {
       }
     }
   };
-  watchWallet(account, update);
+  watchWallet(account, () => {
+    if (position && !pending) {
+      paintPosition(position);
+      if (useMax && !withdraw) input.value = window.gate.formatExact(limit());
+    }
+    update();
+  });
   selectMarket();
 }
