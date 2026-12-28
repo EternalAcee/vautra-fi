@@ -1,9 +1,22 @@
 import { BASE_FEE, Contract, Networks, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
 
+// Fetch once per action alongside independent checks. Never reuse a sequence
+// across transactions, or after a slow proof, network read or wallet switch.
+export async function readSourceAccount(server, address) {
+  const started = performance.now();
+  // A failed speculative read falls back to the normal lookup in invoke.
+  const account = await server.getAccount(address).catch(() => null);
+  return account ? { started, account } : null;
+}
+
 // Use the SDK's simulation and assembly, with a shorter wait for confirmation.
 // Only the read is repeated. Never re-sign or re-submit on a slow response.
 export async function invoke(server, contract, method, args, signer, simulate) {
-  const source = await server.getAccount(signer.publicKey);
+  const prepared = signer.source;
+  const source = prepared && performance.now() - prepared.started < 2000 &&
+      prepared.account.accountId() === signer.publicKey
+    ? prepared.account
+    : await server.getAccount(signer.publicKey);
   const config = { networkPassphrase: Networks.TESTNET, fee: BASE_FEE };
   const tx = new TransactionBuilder(source, config)
     .addOperation(new Contract(contract).call(method, ...args))
@@ -21,10 +34,15 @@ export async function invoke(server, contract, method, args, signer, simulate) {
   if (sent.hash !== hash) throw Error("Unexpected transaction ID. Check Stellar before retrying. " + hash);
 
   const start = performance.now();
+  let readTime = 0;
   while (performance.now() - start < 120_000) {
-    const delay = performance.now() - start < 12_000 ? 450 : 2000;
+    // Count RPC latency toward the early polling interval. Keep reads serial
+    // and back off on transport errors and long confirmations.
+    const delay = performance.now() - start < 12_000 ? Math.max(200, 450 - readTime) : 2000;
     await new Promise(resolve => setTimeout(resolve, delay));
+    const requested = performance.now();
     const result = await server.getTransaction(hash).catch(() => null);
+    readTime = result ? performance.now() - requested : 0;
     if (result?.status === rpc.Api.GetTransactionStatus.SUCCESS) return hash;
     if (result?.status === rpc.Api.GetTransactionStatus.FAILED)
       throw Error(`${method} failed on-chain (tx ${hash})`);

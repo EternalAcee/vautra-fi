@@ -10,7 +10,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { blendPools } from "../web/preview/blend-pools.js";
-import { invoke } from "./transactions.js";
+import { invoke, readSourceAccount } from "./transactions.js";
 
 const usdcPools = blendPools
   .filter((p) => p.symbol === "USDC")
@@ -132,7 +132,7 @@ async function principal(server, pool, asset, owner, shares, ledger) {
   return basis;
 }
 
-async function poolPosition(client, pool, asset, owner) {
+async function poolSupply(client, pool, asset, owner) {
   const [positions, reserve] = await Promise.all([
     client.simulateAt(pool, "get_positions", [address(owner)]),
     client.simulate(pool, "get_reserve", [address(asset)]),
@@ -142,18 +142,23 @@ async function poolPosition(client, pool, asset, owner) {
     throw Error("Unexpected Blend reserve.");
   const shares = scValToNative(positions.retval).supply[config.index] ?? 0n;
   const total = (shares * data.b_rate) / RATE_SCALE;
+  return { total, shares, enabled: config.enabled, ledger: positions.latestLedger };
+}
+
+async function poolPosition(client, pool, asset, owner) {
+  const { total, shares, enabled, ledger } = await poolSupply(client, pool, asset, owner);
   const deposited = await principal(
     client.server,
     pool,
     asset,
     owner,
     shares,
-    positions.latestLedger,
+    ledger,
   ).catch(() => null);
   // Minting bTokens rounds down. A new supply can be one stroop below principal.
   const earned =
     deposited === null ? null : total > deposited ? total - deposited : 0n;
-  return { total, deposited, earned, shares, enabled: config.enabled };
+  return { total, deposited, earned, shares, enabled };
 }
 
 export function walletPositions(client, usdc, owner) {
@@ -206,8 +211,11 @@ export async function walletActivity(horizon, usdc, owner, units, vault) {
   }
 }
 
-export async function blendPosition(client, usdc, owner, pool) {
+export async function blendPosition(client, usdc, owner, pool, withdrawalOnly = false) {
   const asset = blendAsset(pool, usdc);
+  // Withdrawal validation only needs current supply. Keep history and
+  // cross-pool allocation checks for displays and new deposits.
+  if (withdrawalOnly) return poolSupply(client, pool, asset, owner);
   if (pool === xlmPool) return poolPosition(client, pool, asset, owner);
   const index = usdcPools.indexOf(pool);
   // The borrowed balance is shared across pools. Missing history blocks new
@@ -301,9 +309,10 @@ export async function submitBlend({
 }) {
   const asset = blendAsset(pool, usdc);
   const server = client.server;
-  const [network, instance] = await Promise.all([
+  const [network, instance, source] = await Promise.all([
     server.getNetwork(),
     server.getLedgerEntries(new Contract(pool).getFootprint()),
+    readSourceAccount(server, owner),
   ]);
   const code = instance.entries[0]?.val
     .contractData()
@@ -336,6 +345,7 @@ export async function submitBlend({
   let submittedHash;
   const signer = {
     publicKey: owner,
+    source,
     async sign(unsigned) {
       if (!current()) throw Error("Wallet disconnected.");
       await wallet.checkWallet(owner);

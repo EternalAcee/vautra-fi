@@ -28,7 +28,7 @@ import {
 } from "stellar-confidential-token-sdk";
 import ids from "../testnet/deployment.json" with { type: "json" };
 import { prove } from "./proof.js";
-import { invoke } from "./transactions.js";
+import { invoke, readSourceAccount } from "./transactions.js";
 import { walletActivity, blendAsset, blendPosition, readBlendPool, submitBlend, walletPositions } from "./blend.js";
 
 const networkPassphrase = Networks.TESTNET;
@@ -422,11 +422,12 @@ async function transact(kind, amount, status = () => {}) {
     const loan = kind === "Borrow" || kind === "Repay";
     const deposit = kind === "Deposit";
     await s.wallet.checkWallet(s.address);
-    let before, liquidity;
+    let before, liquidity, source;
     if (loan) {
-      [before, liquidity] = await Promise.all([
+      [before, liquidity, source] = await Promise.all([
         loanState(s.address),
         kind === "Borrow" ? readLiquidity() : null,
+        readSourceAccount(client.server, s.address),
       ]);
     } else if (!s.keys || !s.engine) {
       before = await loadWallet(s.wallet, status);
@@ -452,6 +453,7 @@ async function transact(kind, amount, status = () => {}) {
       throw Error("Insufficient USDC.");
     const signer = {
       publicKey: address,
+      source,
       async sign(tx) {
         if (session !== s) throw Error("Wallet disconnected.");
         await s.wallet.checkWallet(address);
@@ -515,10 +517,12 @@ async function transact(kind, amount, status = () => {}) {
         // A new account has no earlier token events to replay after registration.
         s.engine = createEngine(keys, address, ledger);
         const witness = buildRegisterWitness(keys, address);
-        registration = encodeRegisterData(
-          witness,
-          await prove("register", witness.inputs, key.bytes()),
-        );
+        const [proof, account] = await Promise.all([
+          prove("register", witness.inputs, key.bytes()),
+          readSourceAccount(client.server, address),
+        ]);
+        signer.source = account;
+        registration = encodeRegisterData(witness, proof);
       }
       // A single host invocation, one wallet signature and one transaction hash.
       args.push(registration);
@@ -533,9 +537,12 @@ async function transact(kind, amount, status = () => {}) {
         amount,
         kAudS,
       });
-      args.push(
-        encodeWithdrawData(witness, await prove("withdraw", witness.inputs, key.bytes())),
-      );
+      const [proof, account] = await Promise.all([
+        prove("withdraw", witness.inputs, key.bytes()),
+        readSourceAccount(client.server, address),
+      ]);
+      signer.source = account;
+      args.push(encodeWithdrawData(witness, proof));
     }
     hash = await invoke(client.server, ids.vault, kind.toLowerCase(), args, signer);
     const change = deposit ? amount : kind === "Withdraw" ? -amount : 0n;
@@ -749,9 +756,9 @@ async function restoreSession(address, { interactive = false, status = () => {} 
     busy = false;
   }
 }
-async function readYield(address, pool) {
+async function readYield(address, pool, withdraw) {
   const [position, balance] = await Promise.all([
-    blendPosition(client, ids.underlying, address, pool),
+    blendPosition(client, ids.underlying, address, pool, withdraw),
     publicBalance(address),
   ]);
   return { ...position, wallet: balance.value, xlm: balance.xlm, hasTrustline: balance.hasTrustline, need: balance.need };
@@ -768,7 +775,7 @@ async function transactYield(address, kind, amount, all, status, pool) {
     const withdraw = kind === "Withdraw";
     const xlm = blendAsset(pool, ids.underlying) !== ids.underlying;
     const [position, vault] = await Promise.all([
-      readYield(address, pool),
+      readYield(address, pool, withdraw),
       !withdraw && !xlm ? client.simulate(ids.vault, "position", [new Address(address).toScVal()]) : null,
     ]);
     if (!xlm && !position.hasTrustline) throw Error("Add the testnet USDC trustline in xBull.");
