@@ -252,7 +252,7 @@ function createXBullWallet(address) {
 function exactUnits(n) {
   return `${n / scale}.${String(n % scale).padStart(7, "0")}`;
 }
-async function publicBalance(address) {
+async function horizonBalance(address) {
   let account;
   try {
     account = await horizon.loadAccount(address);
@@ -279,6 +279,46 @@ async function publicBalance(address) {
       need: "Add testnet USDC in xBull and reconnect before depositing.",
     };
   return { value: units(line.balance), xlm, hasTrustline: true, need: null };
+}
+
+// The account and its exact USDC trustline come from the same Stellar ledger.
+// This also works during an outage of Horizon's account endpoint.
+async function ledgerBalance(address) {
+  const accountId = Keypair.fromPublicKey(address).xdrAccountId();
+  const native = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId }));
+  const trust = xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({
+    accountId, asset: usdc.toTrustLineXDRObject(),
+  }));
+  const { entries } = await client.server.getLedgerEntries(native, trust);
+  const find = key => entries.find(e => e.key.toXDR("base64") === key.toXDR("base64"))?.val;
+  const account = find(native)?.account();
+  if (!account) throw Error("Wallet account missing from ledger.");
+  const line = find(trust)?.trustLine();
+  const hasTrustline = !!(line && (line.flags() & 1));
+  return {
+    value: hasTrustline ? BigInt(line.balance().toString()) : 0n,
+    xlm: BigInt(account.balance().toString()),
+    hasTrustline,
+    need: hasTrustline ? null : "Add testnet USDC in xBull and reconnect before depositing.",
+  };
+}
+
+async function publicBalance(address) {
+  let timer;
+  try {
+    // Give RPC a head start. On a slow read, accept the first successful
+    // answer. Neither source ever reads cached UI balances for signing.
+    const primary = ledgerBalance(address);
+    const backup = new Promise((resolve) => {
+      timer = setTimeout(resolve, 550);
+      primary.catch(() => resolve());
+    }).then(() => horizonBalance(address));
+    return await Promise.any([primary, backup]);
+  } catch {
+    throw Error("Cannot reach Stellar testnet.");
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function confidentialState(s) {
   const account = await client.confidentialBalance(s.address);
@@ -710,18 +750,22 @@ async function fundTestnet(status = () => {}) {
     busy = false;
   }
 }
-function balanceRead(request) {
+function balanceRead(request, limit = 9000) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(Error("Balance read timed out.")), 9000);
+    timer = setTimeout(() => reject(Error("Balance read timed out.")), limit);
   });
   return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
 }
-async function syncPublicOnly(address) {
+async function syncPublicOnly(address, onWallet) {
   // A temporary RPC failure must not hide valid Horizon balances (or vice versa).
+  const limit = onWallet ? 2300 : undefined;
   const [wallet, vault] = await Promise.allSettled([
-    balanceRead(publicBalance(address)),
-    balanceRead(client.simulate(ids.vault, "position", [new Address(address).toScVal()])),
+    balanceRead(publicBalance(address), limit).then(balance => {
+      onWallet?.(balance);
+      return balance;
+    }),
+    balanceRead(client.simulate(ids.vault, "position", [new Address(address).toScVal()]), limit),
   ]);
   const snapshot = { address, partial: true };
   if (wallet.status === "fulfilled") {
@@ -735,7 +779,7 @@ async function syncPublicOnly(address) {
   }
   return snapshot;
 }
-async function restoreSession(address, { interactive = false, status = () => {} } = {}) {
+async function restoreSession(address, { interactive = false, status = () => {}, onWallet } = {}) {
   if (!address || busy) return null;
   if (!interactive) {
     // Immediate non-intrusive read-only restore on reload (never pops up iOS dialog unexpectedly).
@@ -746,7 +790,7 @@ async function restoreSession(address, { interactive = false, status = () => {} 
       wallet: createXBullWallet(address),
       partial: true,
     };
-    return syncPublicOnly(address);
+    return syncPublicOnly(address, onWallet);
   }
   busy = true;
   try {

@@ -192,7 +192,8 @@ function resolveInitialRoute() {
       debt: snap?.debt ?? 0n,
       registered: snap?.registered ?? false,
       logs: loadLogs(savedWallet.address),
-      restoring: true, hasSnapshot: !!snap, hasWallet: !!snap, hasVault: !!snap,
+      restoring: true, hasSnapshot: snap?.deposited != null, hasWallet: !!snap,
+      hasVault: snap?.deposited != null, cachedWallet: !!snap && Date.now() - snap.at > 60_000,
     };
     window.restoringSession = !snap;
     if (fromHash && !INTRO_ROUTES.includes(fromHash) && fromHash !== "wallet")

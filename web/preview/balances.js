@@ -1,6 +1,7 @@
 // All screens share the same account. Only the current read may publish a result.
 const interval = 10_000;
 const prefix = "vautra_snap:";
+const walletPrefix = "vautra_wallet_testnet:";
 let timer, reading, repaint;
 let lastRead = 0;
 let channel;
@@ -12,7 +13,7 @@ export function tokenAmount(amount) {
   return whole + "." + fraction;
 }
 
-export function readSnapshot(address) {
+function sessionSnapshot(address) {
   try {
     const s = JSON.parse(sessionStorage.getItem(prefix + address));
     if (!s || Date.now() - s.at > 60_000 || !Number.isFinite(s.at)) return null;
@@ -24,11 +25,39 @@ export function readSnapshot(address) {
   } catch { return null; }
 }
 
+// Only public token amounts persist across openings. Collateral, debt and
+// confidential state remain session-only. All cached data is display-only.
+export function readSnapshot(address) {
+  const snapshot = sessionSnapshot(address);
+  try {
+    const w = JSON.parse(localStorage.getItem(walletPrefix + address));
+    if (w && w.address === address && Number.isFinite(w.at) &&
+        w.at <= Date.now() && Date.now() - w.at < 86400000 &&
+        (!snapshot || w.at > snapshot.at) &&
+        typeof w.hasTrustline === "boolean" &&
+        /^\d{1,19}$/.test(w.wallet) && /^\d{1,19}$/.test(w.xlm)) {
+      return { ...snapshot, at: w.at, wallet: BigInt(w.wallet), xlm: BigInt(w.xlm),
+        hasTrustline: w.hasTrustline };
+    }
+  } catch {}
+  return snapshot;
+}
+
+function saveWalletAmounts(s) {
+  if (!s.hasWallet || s.walletFailures || s.isDemo || s !== window.pos) return;
+  try {
+    localStorage.setItem(walletPrefix + s.address, JSON.stringify({
+      address: s.address, at: Date.now(), wallet: String(s.wallet),
+      xlm: String(s.xlm), hasTrustline: s.hasTrustline,
+    }));
+  } catch {}
+}
+
 export function saveSnapshot(s) {
   if (s !== window.pos || !s?.address || s.isDemo) return;
+  saveWalletAmounts(s);
   try {
     if (s.walletFailures || s.vaultFailures || s.restoring || !s.hasWallet || !s.hasVault) {
-      sessionStorage.removeItem(prefix + s.address);
       return;
     }
     const {wallet, xlm, hasTrustline, coll, deposited, debt, registered} = s;
@@ -44,13 +73,18 @@ export function stopBalances(account) {
   reading = repaint = null;
   lastRead = 0;
   try { sessionStorage.removeItem(prefix + account.address); } catch {}
+  try { localStorage.removeItem(walletPrefix + account.address); } catch {}
 }
 
 function schedule(s) {
   clearTimeout(timer);
+  // Retry one transient miss promptly. Avoid flooding either endpoint on outage.
+  let delay = Math.max(250, 1800 - (Date.now() - lastRead));
+  if (s.walletFailures || s.vaultFailures) delay = interval;
+  if (s.walletFailures === 1 || s.vaultFailures === 1) delay = 300;
   timer = setTimeout(() => {
     if (s === window.pos && !document.hidden) refreshBalances(s);
-  }, interval);
+  }, delay);
 }
 
 function publish(s, fields, rerender = false) {
@@ -72,7 +106,7 @@ export function updateWallet(s, result) {
     wallet: result.public, xlm: result.xlm, hasTrustline: result.hasTrustline,
     need: result.need, coll: result.private, deposited: result.deposited,
     debt: result.debt, registered: result.registered,
-    hasWallet: true, hasVault: true, walletFailures: 0, vaultFailures: 0,
+    hasWallet: true, hasVault: true, walletFailures: 0, vaultFailures: 0, cachedWallet: false,
     walletUnavailable: false, unavailable: false,
   });
   channel?.postMessage(s.address);
@@ -82,7 +116,7 @@ export async function refreshBalances(s, force = false) {
   if (!s || s !== window.pos || s.isDemo || !window.gate) return;
   if (!force && reading?.account === s) return reading.done;
   clearTimeout(timer);
-  const job = {account: s};
+  const job = {account: s, started: Date.now()};
   reading = job;
   job.done = read(s, job);
   return job.done;
@@ -90,21 +124,32 @@ export async function refreshBalances(s, force = false) {
 
 async function read(s, job) {
   const initial = s.restoring;
+  // Paint as soon as wallet data arrives, even if the vault is still loading.
+  const onWallet = ({value, xlm, hasTrustline, need}) => {
+    if (window.route !== "Home" || reading !== job || s !== window.pos ||
+        typeof value !== "bigint" || typeof xlm !== "bigint") return;
+    if (!initial && !s.walletUnavailable && s.wallet === value && s.xlm === xlm) return;
+    Object.assign(s, { wallet: value, xlm, hasTrustline, need, hasWallet: true,
+      walletFailures: 0, walletUnavailable: false, cachedWallet: false });
+    saveWalletAmounts(s);
+    document.querySelector("#fundsBox")?.dispatchEvent(new Event("balances"));
+    repaint?.();
+  };
   let snapshot;
   try {
     snapshot = await (initial
-      ? window.gate.restoreSession(s.address, {interactive: false})
-      : window.gate.readBalances(s.address));
+      ? window.gate.restoreSession(s.address, {interactive: false, onWallet})
+      : window.gate.readBalances(s.address, onWallet));
   } catch {}
   if (reading !== job || window.pos !== s) return;
   reading = null;
-  lastRead = Date.now();
+  lastRead = job.started;
   const walletOk = typeof snapshot?.public === "bigint" && typeof snapshot.xlm === "bigint";
   const vaultOk = typeof snapshot?.deposited === "bigint" && typeof snapshot.debt === "bigint";
   const walletFailures = walletOk ? 0 : (s.walletFailures || 0) + 1;
   const vaultFailures = vaultOk ? 0 : (s.vaultFailures || 0) + 1;
   // With no verified data, keep loading through the first transient failure.
-  const restoring = initial && !s.hasSnapshot && !walletOk && walletFailures < 2;
+  const restoring = initial && !s.hasWallet && !walletOk && walletFailures < 2;
   const fields = {
     restoring, walletFailures, vaultFailures,
     walletUnavailable: walletFailures >= 2 || (!walletOk && !s.hasWallet && !restoring),
@@ -112,7 +157,7 @@ async function read(s, job) {
   };
   if (walletOk) Object.assign(fields, {
     wallet: snapshot.public, xlm: snapshot.xlm, need: snapshot.need,
-    hasTrustline: snapshot.hasTrustline, hasWallet: true,
+    hasTrustline: snapshot.hasTrustline, hasWallet: true, cachedWallet: false,
   });
   if (vaultOk) {
     Object.assign(fields, {deposited: snapshot.deposited, debt: snapshot.debt, hasVault: true});
@@ -138,6 +183,7 @@ export function watchWallet(account, onChange) {
 export function refreshAfterYield(account) {
   if (account !== window.pos) return;
   try { sessionStorage.removeItem(prefix + account.address); } catch {}
+  try { localStorage.removeItem(walletPrefix + account.address); } catch {}
   channel?.postMessage(account.address);
   return refreshBalances(account, true);
 }

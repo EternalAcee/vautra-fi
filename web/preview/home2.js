@@ -140,15 +140,36 @@ function showWallet(card, account, masked) {
     return;
   }
 
-  let prices = account.isDemo ? { USDC: 1, XLM: 0.115 } : cachedPrices();
+  let prices = account.isDemo ? { USDC: 1, XLM: 0.115 } : cachedPrices(5 * 60_000);
+  let lastQuote = false;
+  if (!prices) {
+    prices = cachedPrices(86_400_000);
+    lastQuote = !!prices;
+  }
   function paint() {
     if (!card.isConnected || window.pos !== account) return;
     const feature = document.querySelector(".feature div:nth-child(3)");
-    feature.innerHTML = (account.unavailable ? "—" : "$" + tokenAmount(account.coll)) + "<small>Collateral</small>";
+    const waitingVault = account.restoring && !account.hasVault;
+    feature.innerHTML = (account.unavailable || waitingVault ? "—" : "$" + tokenAmount(account.coll)) + "<small>Collateral</small>";
     document.querySelector(".feature small").textContent = account.unavailable
-      ? "Balance unavailable" : account.coll ? "Borrow up to 50%" : "Deposit USDC to get started";
-    if (account.walletUnavailable) {
-      total.textContent = "Unavailable";
+      ? "Balance unavailable" : waitingVault ? "Restoring session…" : account.coll ? "Borrow up to 50%" : "Deposit USDC to get started";
+    let note = total.parentElement.querySelector(".restore-note");
+    const known = account.hasWallet || account.isDemo;
+    const message = !known ? (account.walletUnavailable ? "Balance unavailable. Retrying…" : "Syncing wallet…")
+      : account.walletUnavailable || account.cachedWallet ? "Last verified balance · Updating…"
+      : lastQuote ? "Last known value · Updating…" : "";
+    if (message && !note) {
+      note = document.createElement("div");
+      note.className = "restore-note";
+      note.setAttribute("role", "status");
+      total.parentElement.prepend(note);
+    }
+    if (note) {
+      if (message) note.textContent = message;
+      else note.remove();
+    }
+    if (!known) {
+      total.textContent = "—";
       for (const { element } of rows) element.textContent = "—";
       return;
     }
@@ -177,12 +198,16 @@ function showWallet(card, account, masked) {
     const latest = cachedPrices();
     if (latest) {
       prices = latest;
+      lastQuote = false;
       paint();
     } else {
       pendingPrices ??= fetchPrices().finally(() => { pendingPrices = null; });
       pendingPrices.catch(() => null).then((rates) => {
         if (!card.isConnected) return;
         prices = rates || cachedPrices(5 * 60_000);
+        lastQuote = !prices;
+        if (lastQuote) prices = cachedPrices(86_400_000);
+        if (!prices) lastQuote = false;
         if (!rates) {
           clearTimeout(walletTimer);
           walletTimer = setTimeout(refresh, 10_000);
@@ -198,6 +223,7 @@ function showWallet(card, account, masked) {
       const latest = cachedPrices();
       if (latest && card.isConnected) {
         prices = latest;
+        lastQuote = false;
         paint();
       }
     };
@@ -219,10 +245,7 @@ export function renderHome(opts = {}) {
     const show = (x) => (guest ? "—" : masked ? "••••" : "$" + tokenAmount(x));
     const card = q(".assets-card");
     if (card) {
-      if (s.restoring && (!s.hasSnapshot || s.unavailable)) {
-        q(".feature small").textContent = s.unavailable ? "Balance unavailable" : "Restoring session…";
-        if (s.unavailable) q(".summary h1").textContent = "Unavailable";
-      } else if (!guest) showWallet(card, s, masked);
+      if (!guest) showWallet(card, s, masked);
       const featVal = q(".feature div:nth-child(3)");
       if (featVal)
         featVal.innerHTML =
