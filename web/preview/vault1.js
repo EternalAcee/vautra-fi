@@ -186,6 +186,8 @@ export function renderVault() {
   }
 
   input.oninput = update;
+  input.onfocus = !s.isDemo && ((deposit && !s.registered) || withdraw)
+    ? () => window.gate?.warmProof?.() : null;
   q("#max").onclick = () => {
     input.value = window.gate?.formatExact
       ? window.gate.formatExact(max)

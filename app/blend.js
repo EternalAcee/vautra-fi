@@ -10,6 +10,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { blendPools } from "../web/preview/blend-pools.js";
+import { invoke } from "./transactions.js";
 
 const usdcPools = blendPools
   .filter((p) => p.symbol === "USDC")
@@ -252,10 +253,12 @@ async function simulateBlend(server, tx, pool) {
   if (!key) return sim;
 
   const timeout = new Error("Could not verify Blend rewards in time. Nothing was submitted.");
-  const deadline = performance.now() + 7000;
+  const budget = 3000;
+  const deadline = performance.now() + budget;
   let timer;
   async function check() {
     const { entries, latestLedger } = await server.getLedgerEntries(key);
+    if (performance.now() >= deadline) throw timeout;
     const entry = entries[0];
     if (entry && entry.lastModifiedLedgerSeq <= sim.latestLedger) {
       const data = scValToNative(entry.val.contractData().val());
@@ -268,7 +271,7 @@ async function simulateBlend(server, tx, pool) {
         if (performance.now() >= deadline) throw timeout;
         if (!readOnlyRewards(sim, pool)) return sim;
       }
-      await new Promise(resolve => setTimeout(resolve, 600));
+      await new Promise(resolve => setTimeout(resolve, 300));
       if (performance.now() >= deadline) throw timeout;
       ledger = (await server.getLatestLedger()).sequence;
     }
@@ -277,7 +280,7 @@ async function simulateBlend(server, tx, pool) {
   try {
     return await Promise.race([
       check(),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(timeout), 7000); }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(timeout), budget); }),
     ]);
   } finally {
     clearTimeout(timer);
@@ -364,17 +367,15 @@ export async function submitBlend({
   };
   // Blend can accrue interest between simulation and execution. Scope the
   // extra CPU budget to this invocation, leaving vault calls and reads alone.
-  const blendClient = Object.create(client);
-  blendClient.server = Object.create(server);
-  blendClient.server.simulateTransaction = (tx) => simulateBlend(server, tx, pool);
   try {
-    const result = await blendClient.invoke(
+    return await invoke(
+      server,
       pool,
       "submit",
       [user, user, user, xdr.ScVal.scvVec([request])],
       signer,
+      (tx) => simulateBlend(server, tx, pool),
     );
-    return result.hash;
   } catch (error) {
     if (submittedHash) {
       const tx = await server.getTransaction(submittedHash).catch(() => null);
