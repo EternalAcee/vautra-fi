@@ -63,9 +63,13 @@ function dollars(value) {
 }
 
 function quantity(amount) {
-  const whole = (amount / tokenScale).toLocaleString("en-US");
-  const fraction = String(amount % tokenScale).padStart(7, "0").replace(/0+$/, "");
-  return fraction ? whole + "." + fraction : whole;
+  const neg = amount < 0n;
+  const abs = neg ? -amount : amount;
+  const whole = abs / tokenScale;
+  const frac = String(abs % tokenScale).padStart(7, "0");
+  const sign = neg ? "-" : "";
+  if (whole === 0n) return sign + "0." + frac.slice(0, 4);
+  return sign + whole.toLocaleString("en-US") + "." + frac.slice(0, 2);
 }
 
 function yieldAmount(n) {
@@ -95,7 +99,16 @@ function paintEarningsRows(card, results, masked) {
 }
 
 async function showEarnings(card, account, masked) {
-  if (account.restoring || !window.gate) return;
+  if (account.restoring) return;
+  if (account.isDemo) {
+    const results = blendPools.map((p) => ({
+      value: account.demoYield?.[p.id] || { deposited: 0n, total: 0n, earned: 0n, shares: 0n },
+    }));
+    account.yieldRows = results;
+    paintEarningsRows(card, results, masked);
+    return;
+  }
+  if (!window.gate) return;
   const cached = account.yieldRows;
   if (cached) paintEarningsRows(card, cached, masked);
   const results = await window.gate.readYieldPositions(account.address);
@@ -120,8 +133,7 @@ function showWallet(card, account, masked) {
       watchWallet(account);
       showEarnings(earnings, account, true);
     } else {
-      earnings.querySelector(".positions").innerHTML =
-        '<div class="asset"><small>No active yield positions.</small></div>';
+      showEarnings(earnings, account, true);
     }
     total.textContent = "••••";
     for (const { element } of rows) element.textContent = "••••";
@@ -281,11 +293,13 @@ export function renderHome(opts = {}) {
           const sign = ["Deposit", "Repay", "YieldDeposit"].includes(k) ? "−" : "+";
           const url = market ? yieldReceipt(hash) :
             "https://stellar.expert/explorer/testnet/tx/" + encodeURIComponent(hash);
-          const txLink = hash
-            ? '<a class="tx-link" target="_blank" rel="noopener noreferrer" href="' +
-              url +
-              '">View tx</a>'
-            : "";
+          const txLink = s.isDemo
+            ? '<span class="tx-link">Simulated</span>'
+            : hash
+              ? '<a class="tx-link" target="_blank" rel="noopener noreferrer" href="' +
+                url +
+                '">View tx</a>'
+              : "";
           return (
             '<div class="entry">' +
             '<span class="glyph">' +

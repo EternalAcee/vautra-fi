@@ -248,6 +248,27 @@ export function renderYield() {
       update();
     }
     try {
+      if (account.isDemo) {
+        account.demoYield ??= {};
+        const base = account.demoYield[pools.selected.id] || {
+          deposited: 0n,
+          total: 0n,
+          earned: 0n,
+          shares: 0n,
+        };
+        const next = {
+          ...base,
+          enabled: true,
+          allocated: account.demoAllocated ?? 0n,
+        };
+        if (!active() || version !== revision) return;
+        position = next;
+        account.positions ??= new Map();
+        account.positions.set(account.address + ":" + pools.selected.id, next);
+        summaryCard?.classList.remove("is-loading");
+        paintPosition(next);
+        return;
+      }
       if (!window.gate || account.restoring)
         throw Error("Wallet still loading.");
       const next = await window.gate.readYield(
@@ -295,30 +316,79 @@ export function renderYield() {
     pools.lock(true);
     action.textContent = withdraw ? "Withdrawing…" : "Depositing…";
     update();
-    notice("Preparing transaction…");
+    notice(account.isDemo ? "Simulating confirmation…" : "Preparing transaction…");
     const pool = pools.selected.id;
     try {
-      const hash = await window.gate.transactYield(
-        account.address,
-        withdraw ? "Withdraw" : "Deposit",
-        n,
-        withdraw && n === position.total,
-        notice,
-        pool,
-      );
+      let hash;
+      if (account.isDemo) {
+        await new Promise((r) => setTimeout(r, 420));
+        account.demoYield ??= {};
+        const cur = account.demoYield[pool] || {
+          deposited: 0n,
+          total: 0n,
+          earned: 0n,
+          shares: 0n,
+        };
+        const isXlm = pools.selected.symbol === "XLM";
+        if (withdraw) {
+          const nextDep = cur.deposited > n ? cur.deposited - n : 0n;
+          const nextTot = cur.total > n ? cur.total - n : 0n;
+          account.demoYield[pool] = {
+            deposited: nextDep,
+            total: nextTot,
+            earned: cur.earned,
+            shares: nextTot,
+            enabled: true,
+          };
+          if (isXlm) account.xlm = (account.xlm ?? 0n) + n;
+          else {
+            account.wallet = (account.wallet ?? 0n) + n;
+            account.demoAllocated = (account.demoAllocated ?? 0n) > n ? (account.demoAllocated ?? 0n) - n : 0n;
+          }
+        } else {
+          if (isXlm) account.xlm = (account.xlm ?? 0n) - n;
+          else {
+            account.wallet = (account.wallet ?? 0n) - n;
+            account.demoAllocated = (account.demoAllocated ?? 0n) + n;
+          }
+          account.demoYield[pool] = {
+            deposited: cur.deposited + n,
+            total: cur.total + n,
+            earned: cur.earned,
+            shares: cur.shares + n,
+            enabled: true,
+          };
+        }
+        hash = Array.from({ length: 64 }, () =>
+          Math.floor(Math.random() * 16).toString(16),
+        ).join("");
+      } else {
+        hash = await window.gate.transactYield(
+          account.address,
+          withdraw ? "Withdraw" : "Deposit",
+          n,
+          withdraw && n === position.total,
+          notice,
+          pool,
+        );
+      }
       if (account.logs && !account.logs.some(entry => entry.hash === hash)) {
         account.logs.unshift({
           k: withdraw ? "YieldWithdraw" : "YieldDeposit",
           pool, v: n, t: Date.now(), hash,
         });
-        window.saveLogs(account.address, account.logs);
+        if (!account.isDemo) window.saveLogs(account.address, account.logs);
       }
       account.positions?.clear();
       account.yieldRows = null;
-      notice(withdraw ? "Withdrawal confirmed" : "Deposit confirmed", hash);
+      notice(
+        (account.isDemo ? "Simulated confirmation: " : "") +
+          (withdraw ? "Withdrawal confirmed" : "Deposit confirmed"),
+        account.isDemo ? null : hash,
+      );
       useMax = false;
       input.value = "";
-      await refreshAfterYield(account);
+      if (!account.isDemo) await refreshAfterYield(account);
     } catch (error) {
       notice(error.message || "Blend transaction not confirmed.", error.hash);
     } finally {

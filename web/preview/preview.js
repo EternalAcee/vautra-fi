@@ -328,32 +328,14 @@ window.startDemo = function () {
     wallet: 1000_0000000n,
     xlm: 500_0000000n,
     hasTrustline: true,
-    coll: 250_0000000n,
-    deposited: 250_0000000n,
-    debt: 100_0000000n,
+    coll: 0n,
+    deposited: 0n,
+    debt: 0n,
     registered: true,
     isDemo: true,
     restoring: false,
-    logs: [
-      {
-        k: "Deposit",
-        v: 250_0000000n,
-        t: Date.now() - 3600_000,
-        w: 1000_0000000n,
-        c: 250_0000000n,
-        d: 0n,
-        hash: "7501c7ad8e4ed570245f807858c2e7a649d72f033d5cf6e5a11878e70b47bc0d",
-      },
-      {
-        k: "Borrow",
-        v: 100_0000000n,
-        t: Date.now() - 1800_000,
-        w: 1100_0000000n,
-        c: 250_0000000n,
-        d: 100_0000000n,
-        hash: "28966f14a246a0f2a52fb3b9093b5468653698c3b5b22527b47c652c0d04d6e2",
-      },
-    ],
+    demoYield: {},
+    logs: [],
   };
   window.go("Home", false, { replace: true });
 };

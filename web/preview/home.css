@@ -2153,6 +2153,7 @@ body.introSky .intro p {
 }
 body.introSky .intro-foot {
   margin-top: 0 !important;
+  transform: translateY(4svh);
   width: 100% !important;
   max-width: 340px !important;
   display: flex !important;
@@ -2187,7 +2188,13 @@ body:not(.dash):not(.introSky) .box {
 .box .demo-link:hover {
   text-decoration: underline !important;
 }
-/* Activity: plain "Your activity." heading + centered white guest card + centered pill */
+/* Activity: consistent 9svh top spacing on both guest and connected views */
+main.activity-page {
+  margin-top: 9svh !important;
+}
+main.activity-page .sub-summary {
+  margin-top: 0 !important;
+}
 .sub-summary h1 {
   font-family: VautraHelvetica, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif !important;
   font-style: normal !important;

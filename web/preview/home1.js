@@ -77,7 +77,7 @@ export function updateIntroInPlace(n) {
   intro.querySelector("p").textContent = slides[n][1];
   const cta = intro.querySelector(".cta");
   cta.href = "#" + (n < 3 ? n + 2 : "wallet");
-  cta.textContent = n < 3 ? "Next →" : "Connect wallet";
+  cta.textContent = n < 3 ? "Next" : "Connect wallet";
   let steps = intro.querySelector(".steps");
   if (n < 3) {
     if (!steps) {
@@ -189,7 +189,7 @@ export function draw(opts = {}) {
       '<a class="cta" href="#' +
       (n < 3 ? n + 2 : "wallet") +
       '">' +
-      (n < 3 ? "Next →" : "Connect wallet") +
+      (n < 3 ? "Next" : "Connect wallet") +
       "</a>" +
       (n < 3
         ? '<div class="steps">' +
@@ -210,10 +210,10 @@ export function draw(opts = {}) {
       "</div>" +
       "</div>";
   } else {
-    html += "<main>";
+    html += isActivity ? '<main class="activity-page">' : "<main>";
     if (isActivity) {
       html +=
-        '<div class="summary sub-summary"><h1>Your activity.</h1></div>' +
+        '<div class="summary sub-summary"><h1>Activity.</h1></div>' +
         (guest
           ? '<article class="activity-guest">' +
             '<div class="ag-head">No wallet connected</div>' +

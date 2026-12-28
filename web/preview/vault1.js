@@ -225,7 +225,7 @@ export function renderVault() {
       q("#limit").textContent = "…";
       update();
     }
-    const funds = await window.gate.readLiquidity().catch(() => null);
+    const funds = s.isDemo ? 1_000_000_0000000n : await window.gate.readLiquidity().catch(() => null);
     if (current !== renderId || !input.isConnected || window.pos !== s) return;
     left = funds === null ? 0n : funds < capacity ? funds : capacity;
     const shown = funds === null ? "—" : left % 100000n
@@ -267,7 +267,9 @@ export function renderVault() {
         row("Wallet after " + noun, unit(w)) +
         row("Vault collateral", unit(c)) +
         row("Outstanding loan", unit(d)) +
-        "<button class=cta>Continue to wallet</button><button class=back>Back</button>",
+        "<button class=cta>" +
+        (s.isDemo ? "Confirm (Demo)" : "Continue to wallet") +
+        "</button><button class=back>Back</button>",
       true,
     );
     m.querySelector(".cta").onclick = () => submit(amount);
@@ -285,9 +287,32 @@ export function renderVault() {
     );
     const status = m.querySelector("[role=status]");
     const notify = (text) => (status.textContent = text);
-    notify("Waiting for xBull…");
+    notify(s.isDemo ? "Simulating confirmation…" : "Waiting for xBull…");
     try {
-      const result = await window.gate.transact(k, amount, notify);
+      let result;
+      if (s.isDemo) {
+        await new Promise((r) => setTimeout(r, 420));
+        const w = s.wallet + ([0, 2].includes(i) ? -amount : amount);
+        const c = s.coll + (deposit ? amount : withdraw ? -amount : 0n);
+        const d = s.debt + (borrow ? amount : repay ? -amount : 0n);
+        const hash = Array.from({ length: 64 }, () =>
+          Math.floor(Math.random() * 16).toString(16),
+        ).join("");
+        result = {
+          address: s.address,
+          hash,
+          public: w,
+          private: c,
+          xlm: s.xlm,
+          hasTrustline: true,
+          need: null,
+          deposited: c,
+          debt: d,
+          registered: true,
+        };
+      } else {
+        result = await window.gate.transact(k, amount, notify);
+      }
       if (result.address !== s.address)
         throw Error("The connected wallet changed. Reconnect xBull.");
       if (!/^[a-f0-9]{64}$/i.test(result.hash))
@@ -302,7 +327,7 @@ export function renderVault() {
         d: s.debt,
         hash: result.hash,
       });
-      window.saveLogs?.(s.address, s.logs);
+      if (!s.isDemo) window.saveLogs?.(s.address, s.logs);
       if (borrow) window.lastBorrowDone = true;
       confirmed = true;
       if (m.isConnected && window.pos === s) renderVault();
@@ -315,6 +340,7 @@ export function renderVault() {
             "Loan repaid",
             "Withdrawal confirmed",
           ][i] +
+          (s.isDemo ? " (Simulated)" : "") +
           "</span></h2>" +
           row(k, unit(amount)) +
           row("Wallet balance", unit(s.wallet)) +

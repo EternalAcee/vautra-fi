@@ -1287,7 +1287,7 @@ header.subhead {
 }
 
 .vault-main {
-  margin-top: 28px !important;
+  margin-top: 7.5svh !important;
   padding-bottom: 44px;
 }
 .vault-main h1 {
@@ -1845,7 +1845,7 @@ body #home .field {
 }
 @media (max-width: 800px) {
   .vault-main {
-    margin-top: 20px !important;
+    margin-top: 7.5svh !important;
   }
   .vault-main h1 {
     font-size: 38px !important;
