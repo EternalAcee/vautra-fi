@@ -2188,6 +2188,17 @@ body:not(.dash):not(.introSky) .box {
 .box .demo-link:hover {
   text-decoration: underline !important;
 }
+.earnings button.row.asset {
+  width: 100%;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.earnings button.row.asset:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
 /* Activity: consistent 9svh top spacing on both guest and connected views */
 main.activity-page {
   margin-top: 9svh !important;

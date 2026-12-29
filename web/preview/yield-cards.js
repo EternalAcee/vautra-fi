@@ -17,9 +17,13 @@ function rate(value) {
 
 export function mountPools(onChange) {
   // Wallet restoration can redraw the same view after the user taps a card.
+  const requested = window.selectedYieldPool;
+  window.selectedYieldPool = null;
   const previous = document.querySelector(".yieldView .pick");
   const pressed = previous?.querySelector('.market[aria-pressed="true"]');
-  let selected = blendPools.find((p) => p.id === pressed?.dataset.pool);
+  let selected =
+    blendPools.find((p) => p.id === requested) ||
+    blendPools.find((p) => p.id === pressed?.dataset.pool);
   previous?.remove();
   const root = document.createElement("div");
   root.className = "pick";

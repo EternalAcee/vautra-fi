@@ -317,6 +317,31 @@ async function publicBalance(address) {
     clearTimeout(timer);
   }
 }
+const sessionKeyName = (address) => "vautra_key:" + ids.token + ":" + address;
+function saveSessionKey(address, derived) {
+  if (!address || !derived) return;
+  try {
+    sessionStorage.setItem(
+      sessionKeyName(address),
+      JSON.stringify({ sk: String(derived.sk), addrF: String(derived.addrF) }),
+    );
+  } catch {}
+}
+function readSessionKey(address) {
+  if (!address) return null;
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(sessionKeyName(address)));
+    if (!raw || !/^\d+$/.test(raw.sk) || !/^\d+$/.test(raw.addrF)) return null;
+    return { sk: BigInt(raw.sk), addrF: BigInt(raw.addrF) };
+  } catch {
+    return null;
+  }
+}
+function clearSessionKey(address) {
+  if (!address) return;
+  try { sessionStorage.removeItem(sessionKeyName(address)); } catch {}
+}
+
 const openingKey = (address) => "vautra_opening:" + ids.vault + ":" + address;
 function saveOpening(address, opening, nonce) {
   if (!address || !opening) return;
@@ -453,6 +478,7 @@ async function loadWallet(wallet, status) {
   )
     throw Error("Invalid xBull signature.");
   const derived = deriveSk(signature, ids.token, address);
+  saveSessionKey(address, derived);
   const keys = deriveKeys(derived.sk, derived.addrF);
   signature.fill(0);
   const cursor =
@@ -813,8 +839,16 @@ async function syncPublicOnly(address, onWallet) {
   if (vault.status === "fulfilled") {
     const p = scValToNative(vault.value);
     const ct = ctRes.status === "fulfilled" ? ctRes.value : null;
-    const opening = readOpening(address);
-    const verified = p.locked && commitmentMatches(ct, opening);
+    let opening = readOpening(address);
+    let verified = p.locked && commitmentMatches(ct, opening);
+    if (p.locked && !verified && session?.address === address && session.keys && session.engine) {
+      const recovered = await confidentialState(session).catch(() => null);
+      if (recovered?.spendable && commitmentMatches(ct, recovered.spendable)) {
+        opening = recovered.spendable;
+        verified = true;
+        saveOpening(address, opening, p.nonce);
+      }
+    }
     const deposited = verified ? opening.v : 0n;
     Object.assign(snapshot, {
       deposited,
@@ -831,14 +865,21 @@ async function syncPublicOnly(address, onWallet) {
 async function restoreSession(address, { interactive = false, status = () => {}, onWallet } = {}) {
   if (!address || busy) return null;
   if (!interactive) {
-    // Immediate non-intrusive read-only restore on reload (never pops up iOS dialog unexpectedly).
-    if (session?.address !== address) session = {
-      address,
-      keys: null,
-      engine: null,
-      wallet: createXBullWallet(address),
-      partial: true,
-    };
+    // Immediate non-intrusive restore on reload (reuses tab-local session key if available
+    // so Vault transactions never double-prompt xBull for signMessage + signTransaction).
+    if (session?.address !== address) {
+      const cached = readSessionKey(address);
+      const keys = cached ? deriveKeys(cached.sk, cached.addrF) : null;
+      const cursor = Number(localStorage.getItem("start:" + ids.token + address)) || ids.tokenLedger;
+      const engine = keys ? createEngine(keys, address, cursor) : null;
+      session = {
+        address,
+        keys,
+        engine,
+        wallet: createXBullWallet(address),
+        partial: !keys,
+      };
+    }
     return syncPublicOnly(address, onWallet);
   }
   busy = true;
@@ -921,6 +962,7 @@ window.gate = Object.freeze({
     const prev = session;
     session = null;
     clearOpening(prev?.address);
+    clearSessionKey(prev?.address);
     try {
       localStorage.removeItem("vautra_last_wallet");
     } catch {}

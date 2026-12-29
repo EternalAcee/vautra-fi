@@ -81,16 +81,16 @@ function yieldAmount(n) {
 
 function paintEarningsRows(card, results, masked) {
   const rows = results.map((result, index) => {
-    const { symbol, name } = blendPools[index];
+    const { id, symbol, name } = blendPools[index];
     const value = result.value;
     if (value && !value.shares) return "";
     const deposited = masked ? "••••" : yieldAmount(value?.deposited);
     const earned = masked ? "••••" : (value?.earned > 0n ? "+" : "") + yieldAmount(value?.earned);
-    return `<div class="row asset">
+    return `<button type="button" class="row asset" data-yield-pool="${id}">
       <div class="token">${coinLogos[symbol]}<div>${symbol}<small>${name}</small></div></div>
       <div class="price${deposited.length > 9 ? " precise" : ""}">${deposited}<small>${symbol}</small></div>
       <div class="price${earned.length > 8 ? " precise" : ""}"><b>${earned}</b><small>${symbol}</small></div>
-    </div>`;
+    </button>`;
   }).join("");
   const container = card.querySelector(".positions");
   container.classList.remove("is-loading");
@@ -189,8 +189,7 @@ function showWallet(card, account, masked) {
   function refresh() {
     if (!card.isConnected) return;
     if (account.isDemo) {
-      earnings.querySelector(".positions").innerHTML =
-        '<div class="asset"><small>No active yield positions.</small></div>';
+      showEarnings(earnings, account, false);
       return;
     }
     showEarnings(earnings, account, false);
@@ -354,6 +353,12 @@ export function renderHome(opts = {}) {
 
   let connecting = false;
   document.body.onclick = (e) => {
+    const yieldRow = e.target.closest("[data-yield-pool]");
+    if (yieldRow) {
+      e.preventDefault();
+      window.selectedYieldPool = yieldRow.dataset.yieldPool;
+      return window.go("Yield");
+    }
     const copyBtn = e.target.closest("[data-copy-addr]");
     if (copyBtn) {
       e.preventDefault();

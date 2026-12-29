@@ -18,6 +18,12 @@
     <link rel="preload" as="style" href="/preview/vault.css" />
     <link rel="stylesheet" id="homeStyle" href="/preview/home.css" />
     <link rel="stylesheet" id="vaultStyle" href="/preview/vault.css" media="not all" />
+    <script>
+      if (/^#(Deposit|Borrow|Repay|Withdraw|Vault|Yield)/i.test(location.hash)) {
+        document.getElementById("vaultStyle").media = "all";
+        document.getElementById("homeStyle").media = "not all";
+      }
+    </script>
     <script type="module" src="/preview/preview.js"></script>
     <script type="module" async src="/runtime/app.js"></script>
   </head>
