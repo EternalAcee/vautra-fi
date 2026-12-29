@@ -15,7 +15,7 @@ export function renderYield() {
   const pools = mountPools(selectMarket);
   const isXlm = () => pools.selected?.symbol === "XLM";
   const unit = (n) => n === null ? "—" : window.gate.formatExact(n) + " " + pools.selected.symbol;
-  const needsLoan = () => pools.selected?.symbol === "USDC" && account?.debt === 0n && !account.restoring && !account.unavailable && !withdraw;
+  const needsLoan = () => pools.selected?.symbol === "USDC" && (account?.yieldDebt ?? account?.debt) === 0n && !account.restoring && !account.unavailable && !withdraw;
   const active = () => pools.connected && window.pos === account;
   let position,
     withdraw = false,
@@ -77,7 +77,7 @@ export function renderYield() {
     if (isXlm()) return account.xlm;
     if (account.unavailable) return 0n;
     if (position.allocated === null) return 0n;
-    const remaining = account.debt - position.allocated;
+    const remaining = (account.yieldDebt ?? account.debt) - position.allocated;
     return remaining < 0n
       ? 0n
       : remaining < account.wallet

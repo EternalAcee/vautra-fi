@@ -24,6 +24,7 @@ import {
   commit,
 } from "stellar-confidential-token-sdk";
 import ids from "../testnet/proof.json" with { type: "json" };
+import legacyIds from "../testnet/deployment.json" with { type: "json" };
 import { proofCall, warmThreshold } from "./collateral.js";
 import { invoke, readSourceAccount } from "./transactions.js";
 import { walletActivity, blendAsset, blendPosition, readBlendPool, submitBlend, walletPositions } from "./blend.js";
@@ -381,11 +382,22 @@ async function confidentialState(s) {
     throw Error("Confidential account does not match this wallet.");
   return s.engine.sync();
 }
+async function legacyDebt(address) {
+  try {
+    const raw = await client.simulate(legacyIds.vault, "position", [new Address(address).toScVal()]);
+    const debt = scValToNative(raw)?.debt;
+    return typeof debt === "bigint" && debt > 0n ? debt : 0n;
+  } catch {
+    return 0n;
+  }
+}
+
 async function sync(s) {
-  const [balance, confidential, raw] = await Promise.all([
+  const [balance, confidential, raw, oldDebt] = await Promise.all([
     publicBalance(s.address),
     confidentialState(s),
     client.simulate(ids.vault, "position", [new Address(s.address).toScVal()]),
+    legacyDebt(s.address),
   ]);
   const position = scValToNative(raw);
   const opening = confidential?.spendable ?? { v: 0n, r: 0n };
@@ -399,6 +411,7 @@ async function sync(s) {
     hasTrustline: balance.hasTrustline,
     deposited,
     debt: position.debt,
+    yieldDebt: position.debt + oldDebt,
     need: balance.need,
     private: deposited,
     registered: !!confidential,
@@ -823,13 +836,14 @@ function balanceRead(request, limit = 9000) {
 async function syncPublicOnly(address, onWallet) {
   // A temporary RPC failure must not hide valid Horizon balances (or vice versa).
   const limit = onWallet ? 8000 : undefined;
-  const [wallet, vault, ctRes] = await Promise.allSettled([
+  const [wallet, vault, ctRes, oldDebtRes] = await Promise.allSettled([
     balanceRead(publicBalance(address), limit).then(balance => {
       onWallet?.(balance);
       return balance;
     }),
     balanceRead(client.simulate(ids.vault, "position", [new Address(address).toScVal()]), limit),
     balanceRead(client.confidentialBalance(address).catch(() => null), limit),
+    balanceRead(legacyDebt(address), limit),
   ]);
   const snapshot = { address, partial: true };
   if (wallet.status === "fulfilled") {
@@ -838,6 +852,7 @@ async function syncPublicOnly(address, onWallet) {
   }
   if (vault.status === "fulfilled") {
     const p = scValToNative(vault.value);
+    const oldDebt = oldDebtRes.status === "fulfilled" ? oldDebtRes.value : 0n;
     const ct = ctRes.status === "fulfilled" ? ctRes.value : null;
     let opening = readOpening(address);
     let verified = p.locked && commitmentMatches(ct, opening);
@@ -853,6 +868,7 @@ async function syncPublicOnly(address, onWallet) {
     Object.assign(snapshot, {
       deposited,
       debt: p.debt,
+      yieldDebt: p.debt + oldDebt,
       private: deposited,
       registered: !!ct || p.locked || p.debt > 0n,
       position: p,
@@ -908,9 +924,10 @@ async function transactYield(address, kind, amount, all, status, pool) {
   try {
     const withdraw = kind === "Withdraw";
     const xlm = blendAsset(pool, ids.underlying) !== ids.underlying;
-    const [position, vault] = await Promise.all([
+    const [position, vault, oldDebt] = await Promise.all([
       readYield(address, pool, withdraw),
       !withdraw && !xlm ? client.simulate(ids.vault, "position", [new Address(address).toScVal()]) : null,
+      !withdraw && !xlm ? legacyDebt(address) : 0n,
     ]);
     if (!xlm && !position.hasTrustline) throw Error("Add the testnet USDC trustline in xBull.");
     if (withdraw) {
@@ -922,7 +939,7 @@ async function transactYield(address, kind, amount, all, status, pool) {
     } else {
       const { debt } = scValToNative(vault);
       if (!position.enabled || position.allocated === null || amount > position.wallet ||
-          amount + position.allocated > debt)
+          amount + position.allocated > debt + oldDebt)
         throw Error("Check your wallet balance and remaining borrowed USDC.");
     }
     return await submitBlend({

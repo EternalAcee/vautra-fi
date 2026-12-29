@@ -105,7 +105,7 @@ export function updateWallet(s, result) {
   publish(s, {
     wallet: result.public, xlm: result.xlm, hasTrustline: result.hasTrustline,
     need: result.need, coll: result.private, deposited: result.deposited,
-    debt: result.debt, registered: result.registered, needsUnlock: Boolean(result.needsUnlock),
+    debt: result.debt, yieldDebt: result.yieldDebt ?? result.debt, registered: result.registered, needsUnlock: Boolean(result.needsUnlock),
     hasWallet: true, hasVault: true, walletFailures: 0, vaultFailures: 0, cachedWallet: false,
     walletUnavailable: false, unavailable: false,
   });
@@ -160,7 +160,7 @@ async function read(s, job) {
     hasTrustline: snapshot.hasTrustline, hasWallet: true, cachedWallet: false,
   });
   if (vaultOk) {
-    Object.assign(fields, {deposited: snapshot.deposited, debt: snapshot.debt, hasVault: true, needsUnlock: Boolean(snapshot.needsUnlock)});
+    Object.assign(fields, {deposited: snapshot.deposited, debt: snapshot.debt, yieldDebt: snapshot.yieldDebt ?? snapshot.debt, hasVault: true, needsUnlock: Boolean(snapshot.needsUnlock)});
     // Preserve the wallet's recovered token balance on ordinary public polls.
     if (initial || !s.hasVault || s.deposited !== snapshot.deposited) {
       fields.coll = snapshot.private;
