@@ -21,13 +21,10 @@ import {
   skSigningPayload,
   skSigningMessage,
   pointToBytes,
-  buildRegisterWitness,
-  encodeRegisterData,
-  buildWithdrawWitness,
-  encodeWithdrawData,
+  commit,
 } from "stellar-confidential-token-sdk";
-import ids from "../testnet/deployment.json" with { type: "json" };
-import { prove } from "./proof.js";
+import ids from "../testnet/proof.json" with { type: "json" };
+import { proofCall, warmThreshold } from "./collateral.js";
 import { invoke, readSourceAccount } from "./transactions.js";
 import { walletActivity, blendAsset, blendPosition, readBlendPool, submitBlend, walletPositions } from "./blend.js";
 
@@ -320,6 +317,40 @@ async function publicBalance(address) {
     clearTimeout(timer);
   }
 }
+const openingKey = (address) => "vautra_opening:" + ids.vault + ":" + address;
+function saveOpening(address, opening, nonce) {
+  if (!address || !opening) return;
+  try {
+    sessionStorage.setItem(
+      openingKey(address),
+      JSON.stringify({ v: String(opening.v), r: String(opening.r), nonce: String(nonce ?? 0n) }),
+    );
+  } catch {}
+}
+function readOpening(address) {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(openingKey(address)));
+    if (!raw || !/^\d+$/.test(raw.v) || !/^\d+$/.test(raw.r)) return null;
+    return { v: BigInt(raw.v), r: BigInt(raw.r), nonce: /^\d+$/.test(raw.nonce) ? BigInt(raw.nonce) : 0n };
+  } catch {
+    return null;
+  }
+}
+function clearOpening(address) {
+  if (!address) return;
+  try { sessionStorage.removeItem(openingKey(address)); } catch {}
+}
+function commitmentMatches(ct, opening) {
+  if (!ct?.spendableCommitment || !opening) return false;
+  try {
+    return Buffer.from(pointToBytes(commit(opening.v, opening.r))).equals(
+      Buffer.from(pointToBytes(ct.spendableCommitment)),
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function confidentialState(s) {
   const account = await client.confidentialBalance(s.address);
   if (!account) return null;
@@ -333,17 +364,24 @@ async function sync(s) {
     confidentialState(s),
     client.simulate(ids.vault, "position", [new Address(s.address).toScVal()]),
   ]);
-  const { deposited, debt } = scValToNative(raw);
+  const position = scValToNative(raw);
+  const opening = confidential?.spendable ?? { v: 0n, r: 0n };
+  const deposited = position.locked ? opening.v : 0n;
+  if (confidential) saveOpening(s.address, opening, position.nonce);
+  else clearOpening(s.address);
   return {
     address: s.address,
     public: balance.value,
     xlm: balance.xlm,
     hasTrustline: balance.hasTrustline,
     deposited,
-    debt,
+    debt: position.debt,
     need: balance.need,
-    private: confidential?.spendable.v ?? 0n,
+    private: deposited,
     registered: !!confidential,
+    position,
+    opening,
+    needsUnlock: false,
   };
 }
 async function openWallet() {
@@ -385,13 +423,17 @@ async function loadWallet(wallet, status) {
     if (session !== previous) throw Error("Wallet disconnected.");
     return snapshot;
   }
-  const [network, wrapped] = await Promise.all([
+  const [network, settingsRaw] = await Promise.all([
     client.server.getNetwork(),
-    client.simulate(ids.vault, "token", []),
+    client.simulate(ids.vault, "settings", []),
   ]);
+  const cfg = scValToNative(settingsRaw);
   if (
     network.passphrase !== networkPassphrase ||
-    scValToNative(wrapped) !== ids.token ||
+    cfg.token !== ids.token ||
+    cfg.pool !== ids.pool ||
+    cfg.wrap !== ids.wrap ||
+    cfg.asset !== ids.underlying ||
     usdc.contractId(networkPassphrase) !== ids.underlying
   )
     throw Error("Unexpected testnet configuration.");
@@ -414,8 +456,9 @@ async function loadWallet(wallet, status) {
     throw Error("Invalid xBull signature.");
   const derived = deriveSk(signature, ids.token, address);
   const keys = deriveKeys(derived.sk, derived.addrF);
+  signature.fill(0);
   const cursor =
-    Number(localStorage.getItem("start:" + ids.token + address)) || 1;
+    Number(localStorage.getItem("start:" + ids.token + address)) || ids.tokenLedger;
   const engine = createEngine(keys, address, cursor);
   const next = { address, keys, engine, wallet };
   status("Checking Stellar testnet…");
@@ -459,22 +502,29 @@ async function transact(kind, amount, status = () => {}) {
   busy = true;
   let hash;
   try {
-    const loan = kind === "Borrow" || kind === "Repay";
+    const repay = kind === "Repay";
     const deposit = kind === "Deposit";
     await s.wallet.checkWallet(s.address);
     let before, liquidity, source;
-    if (loan) {
-      [before, liquidity, source] = await Promise.all([
+    if (repay) {
+      [before, source] = await Promise.all([
         loanState(s.address),
-        kind === "Borrow" ? readLiquidity() : null,
         readSourceAccount(client.server, s.address),
       ]);
     } else if (!s.keys || !s.engine) {
-      before = await loadWallet(s.wallet, status);
+      [before, liquidity] = await Promise.all([
+        loadWallet(s.wallet, status),
+        kind === "Borrow" ? readLiquidity() : null,
+      ]);
       s = session;
       if (!s?.keys || !s?.engine)
         throw Error("Reconnect xBull to continue.");
-    } else before = await sync(s);
+    } else {
+      [before, liquidity] = await Promise.all([
+        sync(s),
+        kind === "Borrow" ? readLiquidity() : null,
+      ]);
+    }
     if (session !== s) throw Error("Wallet disconnected.");
     const { address, keys } = s;
     if (before.need) throw Error(before.need);
@@ -531,10 +581,6 @@ async function transact(kind, amount, status = () => {}) {
         return signedTxXdr;
       },
     };
-    const proofKey = () =>
-      client.simulate(ids.verifier, "get_verification_key", [
-        xdr.ScVal.scvU32(deposit ? 0 : 1),
-      ]);
     status(
       "Preparing " +
         {
@@ -545,60 +591,53 @@ async function transact(kind, amount, status = () => {}) {
         }[kind] +
         "…",
     );
-    const args = [
-      new Address(address).toScVal(),
-      nativeToScVal(amount, { type: "i128" }),
-    ];
-    if (deposit) {
-      let registration = xdr.ScVal.scvVoid();
-      if (!before.registered) {
-        const [ledger, key] = await Promise.all([client.latestLedger(), proofKey()]);
-        localStorage.setItem("start:" + ids.token + address, String(ledger));
-        // A new account has no earlier token events to replay after registration.
-        s.engine = createEngine(keys, address, ledger);
-        const witness = buildRegisterWitness(keys, address);
-        const [proof, account] = await Promise.all([
-          prove("register", witness.inputs, key.bytes()),
-          readSourceAccount(client.server, address),
-        ]);
-        signer.source = account;
-        registration = encodeRegisterData(witness, proof);
-      }
-      // A single host invocation, one wallet signature and one transaction hash.
-      args.push(registration);
-    } else if (kind === "Withdraw") {
-      const [{ v, r }, kAudS, key] = await Promise.all([
-        s.engine.spendableForProof(), client.auditorKey(0), proofKey(),
-      ]);
-      const witness = buildWithdrawWitness({
-        keys,
-        v,
-        r,
-        amount,
-        kAudS,
-      });
-      const [proof, account] = await Promise.all([
-        prove("withdraw", witness.inputs, key.bytes()),
-        readSourceAccount(client.server, address),
-      ]);
-      signer.source = account;
-      args.push(encodeWithdrawData(witness, proof));
+    if (deposit && !before.registered) {
+      const ledger = await client.latestLedger();
+      localStorage.setItem("start:" + ids.token + address, String(ledger));
+      s.engine = createEngine(keys, address, ledger);
     }
-    hash = await invoke(client.server, ids.vault, kind.toLowerCase(), args, signer);
+    const [[target, method, args, outcome], freshSource] = await Promise.all([
+      proofCall(client, s, kind, amount, before, status),
+      source ? Promise.resolve(source) : readSourceAccount(client.server, address),
+    ]);
+    signer.source = freshSource;
+    hash = await invoke(client.server, target, method, args, signer);
     const change = deposit ? amount : kind === "Withdraw" ? -amount : 0n;
     const loanChange =
       kind === "Borrow" ? amount : kind === "Repay" ? -amount : 0n;
     const expectedDeposit = before.deposited + change;
     for (let i = 0; i < 4; i++) {
-      const after = await (loan ? loanState(address) : sync(s));
+      const [bal, posRaw, ct] = await Promise.all([
+        publicBalance(address),
+        client.simulate(ids.vault, "position", [new Address(address).toScVal()]),
+        client.confidentialBalance(address).catch(() => null),
+      ]);
+      const p = scValToNative(posRaw);
+      const nextOpening = outcome ?? readOpening(address) ?? { v: expectedDeposit, r: 0n };
+      const commOk = expectedDeposit === 0n ? !p.locked : (p.locked && commitmentMatches(ct, nextOpening));
       if (
-        after.private === before.private + change &&
-        after.public === before.public - change + loanChange &&
-        after.debt === before.debt + loanChange &&
-        after.deposited === (expectedDeposit > 0n ? expectedDeposit : 0n)
-      )
-        return { ...after, hash };
-      if (i < 3) await new Promise((done) => setTimeout(done, 500));
+        commOk &&
+        bal.value === before.public - change + loanChange &&
+        p.debt === before.debt + loanChange
+      ) {
+        if (expectedDeposit > 0n) saveOpening(address, nextOpening, p.nonce);
+        else clearOpening(address);
+        return {
+          address,
+          public: bal.value,
+          xlm: bal.xlm,
+          hasTrustline: bal.hasTrustline,
+          need: bal.need,
+          deposited: expectedDeposit > 0n ? expectedDeposit : 0n,
+          private: expectedDeposit > 0n ? expectedDeposit : 0n,
+          debt: p.debt,
+          registered: !!ct,
+          position: p,
+          needsUnlock: false,
+          hash,
+        };
+      }
+      if (i < 3) await new Promise((done) => setTimeout(done, 450));
     }
     throw Error("Check balance.");
   } catch (e) {
@@ -760,12 +799,13 @@ function balanceRead(request, limit = 9000) {
 async function syncPublicOnly(address, onWallet) {
   // A temporary RPC failure must not hide valid Horizon balances (or vice versa).
   const limit = onWallet ? 8000 : undefined;
-  const [wallet, vault] = await Promise.allSettled([
+  const [wallet, vault, ctRes] = await Promise.allSettled([
     balanceRead(publicBalance(address), limit).then(balance => {
       onWallet?.(balance);
       return balance;
     }),
     balanceRead(client.simulate(ids.vault, "position", [new Address(address).toScVal()]), limit),
+    balanceRead(client.confidentialBalance(address).catch(() => null), limit),
   ]);
   const snapshot = { address, partial: true };
   if (wallet.status === "fulfilled") {
@@ -773,9 +813,20 @@ async function syncPublicOnly(address, onWallet) {
     Object.assign(snapshot, { public: value, xlm, hasTrustline, need });
   }
   if (vault.status === "fulfilled") {
-    const { deposited, debt } = scValToNative(vault.value);
-    Object.assign(snapshot, { deposited, debt, private: deposited,
-      registered: deposited > 0n || debt > 0n });
+    const p = scValToNative(vault.value);
+    const ct = ctRes.status === "fulfilled" ? ctRes.value : null;
+    const opening = readOpening(address);
+    const verified = p.locked && commitmentMatches(ct, opening);
+    const deposited = verified ? opening.v : 0n;
+    Object.assign(snapshot, {
+      deposited,
+      debt: p.debt,
+      private: deposited,
+      registered: !!ct || p.locked || p.debt > 0n,
+      position: p,
+      opening: verified ? opening : null,
+      needsUnlock: Boolean(p.locked && !verified),
+    });
   }
   return snapshot;
 }
@@ -848,6 +899,7 @@ window.gate = Object.freeze({
   // Load only public proof code while the user enters the amount. No wallet
   // unlock, proof generation or submission is performed by this warm-up.
   warmProof() {
+    warmThreshold();
     return Promise.allSettled([
       import("/runtime/bb/index.js"),
       import("/runtime/bb/barretenberg.js"),
@@ -870,6 +922,7 @@ window.gate = Object.freeze({
   disconnect() {
     const prev = session;
     session = null;
+    clearOpening(prev?.address);
     try {
       localStorage.removeItem("vautra_last_wallet");
     } catch {}
