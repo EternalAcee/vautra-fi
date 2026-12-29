@@ -77,8 +77,8 @@ export function mountPools(onChange) {
     card.title = name + " · " + pool.id;
     const coin =
       pool.symbol === "XLM"
-        ? '<span class="coin-sm xlm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 14.5L19 7.5M5 18L19 11" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>'
-        : '<span class="coin-sm" aria-hidden="true">$</span>';
+        ? '<span class="coin-sm xlm" aria-hidden="true"><img src="/assets/icons/xlm.png" alt="" /></span>'
+        : '<span class="coin-sm" aria-hidden="true"><img src="/assets/icons/usdc.png" alt="" /></span>';
     card.innerHTML = `
       <span class="pooltop">${coin}
         <span class="poolname">${name}<span class="source">${pool.symbol === "XLM" ? "Wallet XLM" : "Borrowed USDC"}</span></span>

@@ -34,7 +34,7 @@ const vaultHTML =
   '<nav class="tabs"></nav>' +
   '<div class="field">' +
   '<div class="field-row dim"><label for="amount" id="label">Deposit amount</label><button id="max" type="button">Max</button></div>' +
-  '<div class="field-row field-input"><input type="text" inputmode="decimal" placeholder="0.00" id="amount"><div class="token"><span class="coin-sm" aria-hidden="true">$</span><span>USDC</span></div></div>' +
+  '<div class="field-row field-input"><input type="text" inputmode="decimal" placeholder="0.00" id="amount"><div class="token"><span class="coin-sm" aria-hidden="true"><img src="/assets/icons/usdc.png" alt="" /></span><span>USDC</span></div></div>' +
   '<div class="field-row dim"><span id="funds">Wallet balance</span><span id="limit">0.00 USDC</span></div>' +
   "</div>" +
   '<div class="extra-row dim" id="extraRow" hidden><span id="extraLabel"></span><span id="credit"></span></div>' +

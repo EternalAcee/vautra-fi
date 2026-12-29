@@ -12,15 +12,15 @@ const icons = {
 
 export const coinLogos = {
   USDC:
-    '<div class="coin coin-usdc" aria-hidden="true"><svg viewBox="0 0 24 24"><text x="12" y="16.5" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">$</text></svg></div>',
+    '<div class="coin coin-usdc" aria-hidden="true"><img src="/assets/icons/usdc.png" alt="" /></div>',
   XLM:
-    '<div class="coin coin-xlm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 14.5L19 7.5M5 18L19 11" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></div>',
+    '<div class="coin coin-xlm" aria-hidden="true"><img src="/assets/icons/xlm.png" alt="" /></div>',
   BTC:
-    '<div class="coin coin-btc" aria-hidden="true"><svg viewBox="0 0 24 24"><text x="12" y="16.5" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">₿</text></svg></div>',
+    '<div class="coin coin-btc" aria-hidden="true"><img src="/assets/icons/btc.png" alt="" /></div>',
   ETH:
-    '<div class="coin coin-eth" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4L7 12l5 3 5-3-5-8zm0 16l-5-7 5 3 5-3-5 7z" fill="#fff" stroke="none"/></svg></div>',
+    '<div class="coin coin-eth" aria-hidden="true"><img src="/assets/icons/eth.png" alt="" /></div>',
   SOL:
-    '<div class="coin coin-sol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 8h11l1.5-1.5H7.5L6 8zm0 4.5h11l1.5-1.5H7.5L6 12.5zm0 4.5h11l1.5-1.5H7.5L6 17z" fill="#fff" stroke="none"/></svg></div>',
+    '<div class="coin coin-sol" aria-hidden="true"><img src="/assets/icons/sol.png" alt="" /></div>',
 };
 
 function icon(k) {

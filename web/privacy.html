@@ -84,7 +84,10 @@
       .forEach((b, i) => b.setAttribute("aria-pressed", i === n));
     const rows = n
       ? ["USDC deposit", "USDC withdrawal"]
-      : ["Collateral balance", "Internal transfer amount"];
+      : [
+          "Collateral balance",
+          'Internal transfer amount <span style="display:inline-block;margin-left:6px;padding:2px 7px;font-size:10px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#ff9a59;background:rgba(242,122,34,0.12);border:1px solid rgba(242,122,34,0.35);border-radius:999px;vertical-align:middle">Not live</span>',
+        ];
     const panel = document.querySelector("section");
     panel.innerHTML =
       "<h2>" +

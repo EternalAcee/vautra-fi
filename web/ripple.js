@@ -3,28 +3,31 @@ const frame = document.querySelector("#landing"),
   canvas = document.querySelector("canvas"),
   ctx = canvas.getContext("2d"),
   filter = document.getElementById("water"),
-  useSvgFilter = !matchMedia("(pointer: coarse)").matches && innerWidth >= 761;
+  useDisplacement = !matchMedia("(pointer: coarse), (max-width: 760px)").matches;
+
 let raf = 0,
-  waves = [];
-const map = document.createElement("canvas");
-map.width = map.height = 256;
-const g = map.getContext("2d"),
-  pixels = g.createImageData(256, 256);
-for (let i = 0; i < 65536; i++) {
-  const x = ((i % 256) - 127.5) / 128,
-    y = ((i >> 8) - 127.5) / 128,
-    r = Math.hypot(x, y),
-    v = (r - 0.74) * 12;
-  const f = (120 * Math.sin(v * 2) * Math.exp(-v * v * 0.55)) / (r || 1);
-  pixels.data.set([128 + x * f, 128 + y * f, 128, 255], i * 4);
-}
-g.putImageData(pixels, 0, 0);
-const url = map.toDataURL();
-function rebuild() {
-  if (!useSvgFilter) {
-    frame.style.filter = "none";
-    return;
+  waves = [],
+  url = "";
+
+if (useDisplacement) {
+  const map = document.createElement("canvas");
+  map.width = map.height = 256;
+  const g = map.getContext("2d"),
+    pixels = g.createImageData(256, 256);
+  for (let i = 0; i < 65536; i++) {
+    const x = ((i % 256) - 127.5) / 128,
+      y = ((i >> 8) - 127.5) / 128,
+      r = Math.hypot(x, y),
+      v = (r - 0.74) * 12;
+    const f = (120 * Math.sin(v * 2) * Math.exp(-v * v * 0.55)) / (r || 1);
+    pixels.data.set([128 + x * f, 128 + y * f, 128, 255], i * 4);
   }
+  g.putImageData(pixels, 0, 0);
+  url = map.toDataURL();
+}
+
+function rebuild() {
+  if (!useDisplacement) return;
   filter.innerHTML =
     '<feFlood flood-color="#808080" result="gray"/>' +
     waves
@@ -53,6 +56,7 @@ function rebuild() {
   });
   frame.style.filter = waves.length ? "url(#water)" : "none";
 }
+
 function splash(x, y) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   waves.push({ x, y, start: performance.now() });
@@ -60,9 +64,10 @@ function splash(x, y) {
   rebuild();
   if (!raf) raf = requestAnimationFrame(draw);
 }
+
 function draw(now) {
   const n = waves.length;
-  waves = waves.filter((w) => now - w.start < 850);
+  waves = waves.filter((w) => now - w.start < 780);
   if (n !== waves.length) rebuild();
   if (
     canvas.width !== stage.clientWidth ||
@@ -73,12 +78,12 @@ function draw(now) {
   }
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   for (const w of waves) {
-    const t = Math.max(0, (now - w.start) / 850),
+    const t = Math.max(0, (now - w.start) / 780),
       a = (1 - t) ** 1.5,
-      r = 8 + (canvas.width < 600 ? 118 : 174) * (1 - (1 - t) ** 2),
+      r = 8 + (canvas.width < 600 ? 114 : 174) * (1 - (1 - t) ** 2),
       x = w.x,
       y = w.y;
-    if (useSvgFilter && w.img && w.dist) {
+    if (useDisplacement && w.img && w.dist) {
       for (const [key, val] of Object.entries({
         x: x - r,
         y: y - r + window.scrollY,
@@ -86,12 +91,11 @@ function draw(now) {
         height: r * 2,
       }))
         w.img.setAttribute(key, val);
-      w.dist.setAttribute("scale", 34 * a);
+      w.dist.setAttribute("scale", 32 * a);
     }
 
     const ring = r * 0.74;
     const gradient = ctx.createRadialGradient(x, y, 0, x, y, ring * 1.1);
-
     for (const [p, c] of [
       [0, "transparent"],
       [0.76, "transparent"],
@@ -107,6 +111,7 @@ function draw(now) {
   }
   raf = waves.length ? requestAnimationFrame(draw) : 0;
 }
+
 function connect(win, child) {
   let start;
   win.addEventListener(
@@ -145,9 +150,3 @@ function connect(win, child) {
 }
 
 connect(window);
-const comparison = document.querySelector("#privacy iframe");
-function attachComparison() {
-  if (comparison.contentDocument) connect(comparison.contentWindow, comparison);
-}
-if (comparison.contentDocument?.readyState === "complete") attachComparison();
-else comparison.addEventListener("load", attachComparison, { once: true });
