@@ -1,11 +1,12 @@
-const frame = document.querySelector("#landing"),
-  stage = document.documentElement,
+const stage = document.documentElement,
   canvas = document.querySelector("canvas"),
   ctx = canvas.getContext("2d"),
-  filter = document.getElementById("water");
+  filter = document.getElementById("water"),
+  SECTION_SEL = ".hero-stage, #landing > section, #landing > .end, #landing > footer";
 
 let raf = 0,
-  waves = [];
+  waves = [],
+  activeTarget = null;
 
 const map = document.createElement("canvas");
 map.width = map.height = 256;
@@ -22,7 +23,19 @@ for (let i = 0; i < 65536; i++) {
 g.putImageData(pixels, 0, 0);
 const url = map.toDataURL();
 
+function setTarget(el) {
+  if (activeTarget && activeTarget !== el) {
+    activeTarget.style.filter = "none";
+  }
+  activeTarget = el;
+}
+
 function rebuild() {
+  if (!waves.length || !activeTarget) {
+    if (activeTarget) activeTarget.style.filter = "none";
+    filter.innerHTML = "";
+    return;
+  }
   filter.innerHTML =
     '<feFlood flood-color="#808080" result="gray"/>' +
     waves
@@ -49,11 +62,19 @@ function rebuild() {
     w.img = filter.children[i * 3 + 1];
     w.dist = filter.children[i * 3 + 3];
   });
-  frame.style.filter = waves.length ? "url(#water)" : "none";
+  activeTarget.style.filter = "url(#water)";
 }
 
-function splash(x, y) {
+function splash(x, y, el) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const target =
+    (el && el.closest && el.closest(SECTION_SEL)) ||
+    document.querySelector(".hero-stage");
+  if (!target) return;
+  if (activeTarget !== target) {
+    waves = [];
+    setTarget(target);
+  }
   waves.push({ x, y, start: performance.now() });
   if (waves.length > 4) waves.shift();
   rebuild();
@@ -72,20 +93,23 @@ function draw(now) {
     canvas.height = stage.clientHeight;
   }
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const rect = activeTarget ? activeTarget.getBoundingClientRect() : { left: 0, top: 0 };
+
   for (const w of waves) {
     const t = Math.max(0, (now - w.start) / 850),
       a = (1 - t) ** 1.5,
       r = 8 + (canvas.width < 600 ? 118 : 174) * (1 - (1 - t) ** 2),
       x = w.x,
       y = w.y;
-    for (const [key, val] of Object.entries({
-      x: x - r,
-      y: y - r + window.scrollY,
-      width: r * 2,
-      height: r * 2,
-    }))
-      w.img.setAttribute(key, val);
-    w.dist.setAttribute("scale", 34 * a);
+
+    if (w.img && w.dist) {
+      w.img.setAttribute("x", x - rect.left - r);
+      w.img.setAttribute("y", y - rect.top - r);
+      w.img.setAttribute("width", r * 2);
+      w.img.setAttribute("height", r * 2);
+      w.dist.setAttribute("scale", 34 * a);
+    }
 
     const ring = r * 0.74;
     const gradient = ctx.createRadialGradient(x, y, 0, x, y, ring * 1.1);
@@ -105,7 +129,7 @@ function draw(now) {
   raf = waves.length ? requestAnimationFrame(draw) : 0;
 }
 
-function connect(win, child) {
+function connect(win) {
   let start;
   win.addEventListener(
     "pointerdown",
@@ -134,8 +158,7 @@ function connect(win, child) {
         e.target.matches("input")
       )
         return;
-      const box = child ? child.getBoundingClientRect() : { left: 0, top: 0 };
-      splash(e.clientX + box.left, e.clientY + box.top);
+      splash(e.clientX, e.clientY, e.target);
       start = null;
     },
     { capture: true },
