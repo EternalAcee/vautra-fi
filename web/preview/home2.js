@@ -150,8 +150,8 @@ function showWallet(card, account, masked) {
     if (!card.isConnected || window.pos !== account) return;
     const feature = document.querySelector(".feature div:nth-child(3)");
     const waitingVault = account.restoring && !account.hasVault;
-    feature.innerHTML = (account.unavailable || waitingVault ? "—" : "$" + tokenAmount(account.coll)) + "<small>Collateral</small>";
-    document.querySelector(".feature small").textContent = account.unavailable
+    feature.innerHTML = (account.needsProofAccess || account.unavailable || waitingVault ? "—" : "$" + tokenAmount(account.coll)) + "<small>Collateral</small>";
+    document.querySelector(".feature small").textContent = account.needsProofAccess ? "Open vault to verify collateral" : account.unavailable
       ? "Balance unavailable" : waitingVault ? "Restoring session…" : account.coll ? "Borrow up to 50%" : "Deposit USDC to get started";
     let note = total.parentElement.querySelector(".restore-note");
     const known = account.hasWallet || account.isDemo;
@@ -249,7 +249,7 @@ export function renderHome(opts = {}) {
       const featVal = q(".feature div:nth-child(3)");
       if (featVal)
         featVal.innerHTML =
-          ((s.restoring && !s.hasSnapshot) || s.unavailable ? "—" : show(s.coll)) + "<small>Collateral</small>";
+          (s.needsProofAccess || (s.restoring && !s.hasSnapshot) || s.unavailable ? "—" : show(s.coll)) + "<small>Collateral</small>";
       all(".actions a").forEach((el, j) => {
         el.href = guest ? "#wallet" : "#" + ["Deposit", "Borrow", "Withdraw"][j];
       });

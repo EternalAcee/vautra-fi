@@ -1,6 +1,17 @@
 import { build } from "esbuild";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 mkdirSync("web/runtime", { recursive: true });
+const proofs = "contracts/proof-vault/proof";
+for (const file of ["threshold.wasm", "threshold.zkey"])
+  cpSync(proofs + "/" + file, "web/runtime/" + file);
+await build({
+  entryPoints: [proofs + "/threshold-worker.js"],
+  outfile: "web/runtime/threshold-worker.js",
+  bundle: true, format: "esm", platform: "browser", target: "es2022",
+  inject: ["app/polyfill.js"],
+  define: { "process.env.NODE_ENV": '"production"', global: "globalThis" },
+  minify: true,
+});
 rmSync("web/runtime/mobile-wallet.js", { force: true });
 cpSync("node_modules/@aztec/bb.js/dest/browser", "web/runtime/bb", {
   recursive: true,

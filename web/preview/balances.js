@@ -60,6 +60,10 @@ export function saveSnapshot(s) {
     if (s.walletFailures || s.vaultFailures || s.restoring || !s.hasWallet || !s.hasVault) {
       return;
     }
+    if (!s.legacy) {
+      sessionStorage.removeItem(prefix + s.address);
+      return;
+    }
     const {wallet, xlm, hasTrustline, coll, deposited, debt, registered} = s;
     sessionStorage.setItem(prefix + s.address, JSON.stringify(
       {at: Date.now(), wallet, xlm, hasTrustline, coll, deposited, debt, registered},
@@ -104,6 +108,7 @@ export function updateWallet(s, result) {
   lastRead = Date.now();
   publish(s, {
     wallet: result.public, xlm: result.xlm, hasTrustline: result.hasTrustline,
+    legacy:result.legacy, needsProofAccess:result.needsProofAccess,
     need: result.need, coll: result.private, deposited: result.deposited,
     debt: result.debt, registered: result.registered,
     hasWallet: true, hasVault: true, walletFailures: 0, vaultFailures: 0, cachedWallet: false,
@@ -160,7 +165,7 @@ async function read(s, job) {
     hasTrustline: snapshot.hasTrustline, hasWallet: true, cachedWallet: false,
   });
   if (vaultOk) {
-    Object.assign(fields, {deposited: snapshot.deposited, debt: snapshot.debt, hasVault: true});
+    Object.assign(fields, {legacy:snapshot.legacy, needsProofAccess:snapshot.needsProofAccess, deposited: snapshot.deposited, debt: snapshot.debt, hasVault: true});
     // Preserve the wallet's recovered token balance on ordinary public polls.
     if (initial || !s.hasVault || s.deposited !== snapshot.deposited) {
       fields.coll = snapshot.private;

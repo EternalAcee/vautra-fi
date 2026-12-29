@@ -1,0 +1,57 @@
+{
+  "admin": "GBAAVCGYC2PVSDPVQMSQ7RHXB2PFN6KZAS7ZILVSMJEBXI73MMLQEO6R",
+  "underlying": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "verifier": "CBDSH4JZ5ADEB72QOZ3EZU4BAOOFFLH56XOZJLDCTTSQ6ESSVTGE7BHA",
+  "auditor": "CBHR2X2G3WFVM4QAHD3MHIDVE3EBOUGHYZXDSAE4SHJW4S57DS7W52GG",
+  "tokenHash": "958133d222b2a0cddc04c2d5c9aa9b2267454f46666ab3e1a91ce3219a15e0d5",
+  "poolHash": "7bdb3205634708b24237ef29e67cebbd2b0d2b3868aefa49611f85d84554856b",
+  "tx": {
+    "upload-vault": {
+      "hash": "db50e8ecb7159330be486351173a77e4b5a12452964e2d57055ba90c5233d910",
+      "result": "34326fd9e4b2a8c63dd7279bb3b175cb894c2a6798076128c0ac24f73e1ae4f6",
+      "ledger": 6498570
+    },
+    "upload-wrap": {
+      "hash": "3447a18cca934c89cc37cff87445e695e24c4067900013bebe496c694d50bbee",
+      "result": "ce497adb7641bfc773ad684c90a88784ce4de7c7f97130de6992e990f2761a18",
+      "ledger": 6498571
+    },
+    "token": {
+      "hash": "23772b26a272b70efd7f88894d526e04a1d7cf2bd4a1320249eae448462d220a",
+      "result": "CCHU25NEUS3IZAKNY3MORNQCJBSI7N4FDXGSPHPI3ELDSX2VL34QXSLK",
+      "ledger": 6498572
+    },
+    "vault": {
+      "hash": "813d8f8d2ada327094e8ae88a78a67465e8e7646c515970f8f2d7451df8a9700",
+      "result": "CAR2XALWADLEDYMNUHSZFW3FNW3K3XAQ3F6ANUQIKSG4W5GJ46ECQSUS",
+      "ledger": 6498573
+    },
+    "lock": {
+      "hash": "843f10763c660d7825080f69962d960a12a400bcc54eb6fb21eeab7b12572882",
+      "result": null,
+      "ledger": 6498574
+    },
+    "trust": {
+      "hash": "d35dec23fd9cc3ada0f68631d96b462ac9fe9c143922a5ac6e325b10b9b7a50d",
+      "result": null,
+      "ledger": 6498575
+    },
+    "testLiquidity": {
+      "hash": "367151e8111095960bb5352d1208f32c5f2de9adc6e172a48599ed0789c9a28d",
+      "result": null,
+      "ledger": 6498576
+    },
+    "fund": {
+      "hash": "ea1d26ccda973376f8d5191d40ae6e8fd935395b34e72d993fa72fbaacc3cb21",
+      "result": null,
+      "ledger": 6498577
+    }
+  },
+  "vaultHash": "34326fd9e4b2a8c63dd7279bb3b175cb894c2a6798076128c0ac24f73e1ae4f6",
+  "wrapHash": "ce497adb7641bfc773ad684c90a88784ce4de7c7f97130de6992e990f2761a18",
+  "token": "CCHU25NEUS3IZAKNY3MORNQCJBSI7N4FDXGSPHPI3ELDSX2VL34QXSLK",
+  "tokenLedger": 6498572,
+  "vault": "CAR2XALWADLEDYMNUHSZFW3FNW3K3XAQ3F6ANUQIKSG4W5GJ46ECQSUS",
+  "wrap": "CAAHSH7XNJCYU36WHDU3DSNADXVQNEQEOUDUEA62ZTCVX44ARYCE2VOH",
+  "pool": "CAA7RGING4N4BFR5AQKRX6CAIR6TQ4S3FCHOOHVJCK66KF2JEJEIEPHT"
+}

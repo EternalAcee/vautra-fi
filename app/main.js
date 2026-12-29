@@ -27,6 +27,8 @@ import {
   encodeWithdrawData,
 } from "stellar-confidential-token-sdk";
 import ids from "../testnet/deployment.json" with { type: "json" };
+import privateIds from "../testnet/proof.json" with { type: "json" };
+import { proofCall } from "./collateral.js";
 import { prove } from "./proof.js";
 import { invoke, readSourceAccount } from "./transactions.js";
 import { walletActivity, blendAsset, blendPosition, readBlendPool, submitBlend, walletPositions } from "./blend.js";
@@ -48,6 +50,22 @@ const readSource = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const getAccount = client.server.getAccount.bind(client.server);
 client.server.getAccount = async (id) =>
   id === readSource ? new Account(id, "0") : getAccount(id);
+const proofClient = new ChainClient({...client.cfg, contracts:privateIds});
+proofClient.server.getAccount = client.server.getAccount;
+const addressArg = a => new Address(a).toScVal();
+async function positionFor(address) {
+  const h = [addressArg(address)];
+  const [legacy, current] = await Promise.all([
+    client.simulate(ids.vault, "position", h).then(scValToNative),
+    proofClient.simulate(privateIds.vault, "position", h).then(scValToNative).catch(() => null),
+  ]);
+  // Never route a private deposit to the public contract on an RPC error.
+  if (legacy.deposited || legacy.debt) return {...legacy, legacy:true};
+  if (typeof current?.locked !== "boolean" || typeof current.debt !== "bigint" ||
+      typeof current.nonce !== "bigint" || "deposited" in current)
+    throw Error("Could not verify the collateral proof vault.");
+  return {...current, legacy:false};
+}
 const scale = 10000000n;
 function units(s) {
   if (!/^\d{1,12}(\.\d{1,7})?$/.test(s))
@@ -321,30 +339,28 @@ async function publicBalance(address) {
   }
 }
 async function confidentialState(s) {
-  const account = await client.confidentialBalance(s.address);
+  const account = await s.client.confidentialBalance(s.address);
   if (!account) return null;
   if (!Buffer.from(pointToBytes(account.spendingKey)).equals(Buffer.from(pointToBytes(s.keys.Y))))
     throw Error("Confidential account does not match this wallet.");
   return s.engine.sync();
 }
 async function sync(s) {
-  const [balance, confidential, raw] = await Promise.all([
-    publicBalance(s.address),
-    confidentialState(s),
-    client.simulate(ids.vault, "position", [new Address(s.address).toScVal()]),
+  const [balance, confidential, position] = await Promise.all([
+    publicBalance(s.address), confidentialState(s), positionFor(s.address),
   ]);
-  const { deposited, debt } = scValToNative(raw);
-  return {
-    address: s.address,
-    public: balance.value,
-    xlm: balance.xlm,
-    hasTrustline: balance.hasTrustline,
-    deposited,
-    debt,
-    need: balance.need,
-    private: confidential?.spendable.v ?? 0n,
-    registered: !!confidential,
+  const value = confidential?.spendable.v ?? 0n;
+  if (position.legacy !== s.legacy && (position.locked || position.legacy || value))
+    throw Error("Vault changed. Reconnect your wallet.");
+  const deposited = position.legacy ? position.deposited : position.locked ? value : 0n;
+  if (position.locked && !value) throw Error("Could not verify confidential collateral.");
+  const state = {
+    address:s.address, public:balance.value, xlm:balance.xlm, hasTrustline:balance.hasTrustline,
+    deposited, debt:position.debt, need:balance.need, private:s.legacy ? value : deposited,
+    registered:!!confidential, position, legacy:position.legacy, needsProofAccess:false,
   };
+  if (!s.legacy) s.verified = {nonce:position.nonce, deposited};
+  return state;
 }
 async function openWallet() {
   const bridge = new xBullWalletConnect();
@@ -380,14 +396,14 @@ async function loadWallet(wallet, status) {
   const previous = session;
   const { address } = wallet;
   await wallet.checkWallet(address);
-  if (previous?.address === address && previous.engine && previous.keys) {
+  if (previous?.address === address && previous.engine && previous.keys && previous.legacy === (await positionFor(address)).legacy) {
     const snapshot = await sync(previous);
     if (session !== previous) throw Error("Wallet disconnected.");
     return snapshot;
   }
-  const [network, wrapped] = await Promise.all([
+  const [network, wrapped, position] = await Promise.all([
     client.server.getNetwork(),
-    client.simulate(ids.vault, "token", []),
+    client.simulate(ids.vault, "token", []), positionFor(address),
   ]);
   if (
     network.passphrase !== networkPassphrase ||
@@ -395,9 +411,16 @@ async function loadWallet(wallet, status) {
     usdc.contractId(networkPassphrase) !== ids.underlying
   )
     throw Error("Unexpected testnet configuration.");
+  const legacy = position.legacy;
+  const token = legacy ? ids.token : privateIds.token;
+  if (!legacy) {
+    const config = scValToNative(await client.simulate(privateIds.vault,"settings",[]));
+    if (config.token !== token || config.pool !== privateIds.pool || config.asset !== ids.underlying ||
+        config.wrap !== privateIds.wrap) throw Error("Unexpected proof vault settings.");
+  }
   // This deterministic SEP-53 signature is secret. Never persist or submit it.
   status("Sign the message in xBull to access your confidential balance.");
-  const msg = new TextDecoder().decode(skSigningMessage(ids.token, address));
+  const msg = new TextDecoder().decode(skSigningMessage(token, address));
   const response = await wallet.signMessage(msg, {
     networkPassphrase,
     address,
@@ -407,17 +430,18 @@ async function loadWallet(wallet, status) {
   const signature = decodeSignature(response.signedMessage);
   if (
     !Keypair.fromPublicKey(address).verify(
-      Buffer.from(skSigningPayload(ids.token, address)),
+      Buffer.from(skSigningPayload(token, address)),
       signature,
     )
   )
     throw Error("Invalid xBull signature.");
-  const derived = deriveSk(signature, ids.token, address);
+  const derived = deriveSk(signature, token, address);
   const keys = deriveKeys(derived.sk, derived.addrF);
+  signature.fill(0);
   const cursor =
-    Number(localStorage.getItem("start:" + ids.token + address)) || 1;
-  const engine = createEngine(keys, address, cursor);
-  const next = { address, keys, engine, wallet };
+    Number(localStorage.getItem("start:" + token + address)) || 1;
+  const engine = legacy ? createEngine(keys,address,cursor) : new StateEngine({client:proofClient,keys,address,store:new MemoryStore(),fromLedger:privateIds.tokenLedger});
+  const next = { address, keys, engine, wallet, legacy, client:legacy ? client : proofClient };
   status("Checking Stellar testnet…");
   const result = await sync(next);
   await wallet.checkWallet(address);
@@ -436,10 +460,10 @@ async function loanState(address) {
     throw Error("Could not verify wallet and vault balances.");
   return snapshot;
 }
-async function readLiquidity() {
+async function readLiquidity(legacy = window.pos?.legacy) {
   try {
     const value = scValToNative(await client.simulate(ids.underlying, "balance", [
-      new Address(ids.pool).toScVal(),
+      new Address(legacy ? ids.pool : privateIds.pool).toScVal(),
     ]));
     if (typeof value === "bigint" && value >= 0n) return value;
   } catch {}
@@ -463,10 +487,21 @@ async function transact(kind, amount, status = () => {}) {
     const deposit = kind === "Deposit";
     await s.wallet.checkWallet(s.address);
     let before, liquidity, source;
-    if (loan) {
+    const route = await positionFor(s.address);
+    if (deposit && route.legacy && !window.pos?.legacy) throw Error("Vault changed. Review your position before depositing.");
+    if (s !== session) throw Error("Wallet disconnected.");
+    if (route.legacy && loan && s.partial) s.legacy = true;
+    if (s.legacy !== route.legacy || !s.engine && !route.legacy) {
+      await loadWallet(s.wallet, status);
+      s = session;
+    }
+    if (!s || session !== s) throw Error("Wallet disconnected.");
+    if (!s.legacy) {
+      [before, liquidity] = await Promise.all([sync(s), kind === "Borrow" ? readLiquidity(false) : null]);
+    } else if (loan) {
       [before, liquidity, source] = await Promise.all([
         loanState(s.address),
-        kind === "Borrow" ? readLiquidity() : null,
+        kind === "Borrow" ? readLiquidity(true) : null,
         readSourceAccount(client.server, s.address),
       ]);
     } else if (!s.keys || !s.engine) {
@@ -478,6 +513,8 @@ async function transact(kind, amount, status = () => {}) {
     if (session !== s) throw Error("Wallet disconnected.");
     const { address, keys } = s;
     if (before.need) throw Error(before.need);
+    if (s.legacy && !before.legacy)
+      throw Error("Earlier position closed. Reconnect to use the proof vault.");
     if (kind === "Borrow" && amount > before.deposited / 2n - before.debt)
       throw Error("Exceeds 50% of recorded deposits.");
     if (kind === "Borrow" && amount > liquidity)
@@ -531,6 +568,20 @@ async function transact(kind, amount, status = () => {}) {
         return signedTxXdr;
       },
     };
+    if (!s.legacy) {
+      const [target, method, args] = await proofCall(proofClient, s, kind, amount, before, status);
+      hash = await invoke(client.server, target, method, args, signer);
+      const delta = deposit ? amount : kind === "Withdraw" ? -amount : 0n;
+      const loanDelta = kind === "Borrow" ? amount : kind === "Repay" ? -amount : 0n;
+      for (let attempt=0; attempt<4; attempt++) {
+        const after = await sync(s);
+        if (after.private === before.private + delta && after.debt === before.debt + loanDelta &&
+            after.public === before.public - delta + loanDelta && after.position.locked === (after.private>0n))
+          return {...after,hash};
+        await new Promise(done=>setTimeout(done,500));
+      }
+      throw Error("Check proof vault balance.");
+    }
     const proofKey = () =>
       client.simulate(ids.verifier, "get_verification_key", [
         xdr.ScVal.scvU32(deposit ? 0 : 1),
@@ -765,7 +816,7 @@ async function syncPublicOnly(address, onWallet) {
       onWallet?.(balance);
       return balance;
     }),
-    balanceRead(client.simulate(ids.vault, "position", [new Address(address).toScVal()]), limit),
+    balanceRead(positionFor(address), limit),
   ]);
   const snapshot = { address, partial: true };
   if (wallet.status === "fulfilled") {
@@ -773,9 +824,12 @@ async function syncPublicOnly(address, onWallet) {
     Object.assign(snapshot, { public: value, xlm, hasTrustline, need });
   }
   if (vault.status === "fulfilled") {
-    const { deposited, debt } = scValToNative(vault.value);
-    Object.assign(snapshot, { deposited, debt, private: deposited,
-      registered: deposited > 0n || debt > 0n });
+    const p = vault.value;
+    const verified = session?.address === address && session.verified;
+    const available = verified && verified.nonce === p.nonce;
+    const deposited = p.legacy ? p.deposited : p.locked && available ? verified.deposited : 0n;
+    Object.assign(snapshot, { deposited, debt:p.debt, private:deposited, legacy:p.legacy,
+      needsProofAccess:!!p.locked && !available, registered:deposited>0n || p.debt>0n });
   }
   return snapshot;
 }
@@ -820,7 +874,7 @@ async function transactYield(address, kind, amount, all, status, pool) {
     const xlm = blendAsset(pool, ids.underlying) !== ids.underlying;
     const [position, vault] = await Promise.all([
       readYield(address, pool, withdraw),
-      !withdraw && !xlm ? client.simulate(ids.vault, "position", [new Address(address).toScVal()]) : null,
+      !withdraw && !xlm ? positionFor(address) : null,
     ]);
     if (!xlm && !position.hasTrustline) throw Error("Add the testnet USDC trustline in xBull.");
     if (withdraw) {
@@ -830,7 +884,7 @@ async function transactYield(address, kind, amount, all, status, pool) {
       if (!position.enabled || amount > position.xlm)
         throw Error("Check your XLM balance and pool availability.");
     } else {
-      const { debt } = scValToNative(vault);
+      const { debt } = vault;
       if (!position.enabled || position.allocated === null || amount > position.wallet ||
           amount + position.allocated > debt)
         throw Error("Check your wallet balance and remaining borrowed USDC.");
@@ -855,7 +909,7 @@ window.gate = Object.freeze({
   },
   readLiquidity,
   readYieldPositions: (owner) => walletPositions(client, ids.underlying, owner),
-  readActivity: (owner) => walletActivity(horizon, usdc, owner, units, ids.vault),
+  readActivity: (owner) => walletActivity(horizon, usdc, owner, units, ids.vault, privateIds),
   readBalances: syncPublicOnly,
   readYieldPool: (id) => readBlendPool(id, ids.underlying),
   readYield: (owner, pool) => blendPosition(client, ids.underlying, owner, pool),

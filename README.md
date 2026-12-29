@@ -4,7 +4,7 @@
 
 ## Gate 2 · Stellar testnet only
 
-The [vault](contracts/src/lib.rs) limits cumulative debt to half the holder’s net recorded deposits, rounded down to Stellar’s smallest unit. Only the vault can draw from the [pool](contracts/pool/src/lib.rs). A borrower pays back the full principal in one payment. The protocol charges no interest or fees. Stellar network fees use test XLM.
+The [proof vault](contracts/proof-vault/src/lib.rs) limits cumulative debt to half the holder’s locked collateral, rounded down to Stellar’s smallest unit. Only the vault can draw from its [pool](contracts/pool/src/lib.rs). A borrower pays back the full principal in one payment. The protocol charges no interest or fees. Stellar network fees use test XLM.
 
 ### Why xBull instead of Varial
 
@@ -58,7 +58,13 @@ Use `node testnet/check-loan.mjs ADDRESS limit` after depositing, then replace `
 
 ### Privacy boundary
 
-The underlying Confidential Token stores commitments. **The lending vault separately records each holder’s net deposited amount and debt in public contract storage.** Observers can read these amounts and see all public USDC movements. The wrapper has an auditor. Recovery depends on the RPC’s recent event history. Old balances may become unrecoverable if required events expire. Testnet only.
+New positions use the [proof deployment](testnet/proof.json). The [wrapper](contracts/proof-vault/wrap/src/lib.rs) processes visible USDC deposits and redemptions. On a first wrap, the token’s zero-amount withdrawal refreshes the commitment without moving USDC. Registration, wrapping, proof verification and locking succeed or roll back together. The lending contract stores only debt, a lock flag and a replay counter per holder.
+
+The [browser](app/collateral.js) proves ownership and a minimum balance using the [threshold circuit](contracts/proof-vault/proof/threshold.circom). Borrowing requires twice the resulting debt. The 256-byte Groth16 proof encodes A, B and C using big-endian BN254 coordinates. The vault derives the commitment, spending key, minimum and action digest from chain state. Repayment clears debt. Redemption requires a release proof and a fresh pledge for any remaining collateral in the app.
+
+Direct deposits and withdrawals can reveal the balance by subtraction. Loans, repayments and addresses are visible. The token auditor can recover balances. Recovery depends on recent token events and wallet verification. This experimental setup is unaudited and for testnet only.
+
+The [earlier vault](contracts/src/lib.rs) records exact deposits and debt. Existing positions remain there until withdrawn. No funds or records migrate automatically.
 
 ## Gate 1 · Historical receipts
 
