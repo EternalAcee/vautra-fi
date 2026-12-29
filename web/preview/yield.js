@@ -250,17 +250,30 @@ export function renderYield() {
     try {
       if (account.isDemo) {
         account.demoYield ??= {};
-        const base = account.demoYield[pools.selected.id] || {
-          deposited: 0n,
-          total: 0n,
-          earned: 0n,
-          shares: 0n,
-        };
-        const next = {
-          ...base,
-          enabled: true,
-          allocated: account.demoAllocated ?? 0n,
-        };
+        const base = account.demoYield[pools.selected.id];
+        let next;
+        if (!base || !base.deposited) {
+          next = {
+            deposited: 0n,
+            total: 0n,
+            earned: 0n,
+            shares: 0n,
+            enabled: true,
+            allocated: account.demoAllocated ?? 0n,
+          };
+        } else {
+          const elapsed = BigInt(Math.max(1, Math.floor((Date.now() - (base.at || Date.now())) / 1000)));
+          const e = (base.deposited / 10_000n) + (base.deposited * elapsed) / 500_000n;
+          const earned = e > 0n ? e : 100n;
+          next = {
+            deposited: base.deposited,
+            earned,
+            total: base.deposited + earned,
+            shares: base.deposited + earned,
+            enabled: true,
+            allocated: account.demoAllocated ?? 0n,
+          };
+        }
         if (!active() || version !== revision) return;
         position = next;
         account.positions ??= new Map();
@@ -331,19 +344,22 @@ export function renderYield() {
         };
         const isXlm = pools.selected.symbol === "XLM";
         if (withdraw) {
-          const nextDep = cur.deposited > n ? cur.deposited - n : 0n;
-          const nextTot = cur.total > n ? cur.total - n : 0n;
+          const curTotal = position?.total ?? cur.total;
+          const nextDep = n >= curTotal ? 0n : cur.deposited > n ? cur.deposited - n : 0n;
+          const nextTot = n >= curTotal ? 0n : curTotal - n;
           account.demoYield[pool] = {
             deposited: nextDep,
             total: nextTot,
-            earned: cur.earned,
+            earned: nextDep > 0n ? cur.earned : 0n,
             shares: nextTot,
+            at: nextDep > 0n ? (cur.at || Date.now()) : 0,
             enabled: true,
           };
           if (isXlm) account.xlm = (account.xlm ?? 0n) + n;
           else {
             account.wallet = (account.wallet ?? 0n) + n;
-            account.demoAllocated = (account.demoAllocated ?? 0n) > n ? (account.demoAllocated ?? 0n) - n : 0n;
+            const allocDelta = n > cur.deposited ? cur.deposited : n;
+            account.demoAllocated = (account.demoAllocated ?? 0n) > allocDelta ? (account.demoAllocated ?? 0n) - allocDelta : 0n;
           }
         } else {
           if (isXlm) account.xlm = (account.xlm ?? 0n) - n;
@@ -351,11 +367,14 @@ export function renderYield() {
             account.wallet = (account.wallet ?? 0n) - n;
             account.demoAllocated = (account.demoAllocated ?? 0n) + n;
           }
+          const nextDep = cur.deposited + n;
+          const nextEarned = (nextDep / 10_000n) || 100n;
           account.demoYield[pool] = {
-            deposited: cur.deposited + n,
-            total: cur.total + n,
-            earned: cur.earned,
-            shares: cur.shares + n,
+            deposited: nextDep,
+            total: nextDep + nextEarned,
+            earned: nextEarned,
+            shares: nextDep + nextEarned,
+            at: cur.at || Date.now(),
             enabled: true,
           };
         }

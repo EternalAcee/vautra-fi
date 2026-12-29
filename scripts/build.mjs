@@ -55,7 +55,11 @@ if (process.env.VERCEL === "1") {
     write: false,
   });
   const home = readFileSync("web/preview/home.css", "utf8");
+  const vault = readFileSync("web/preview/vault.css", "utf8");
   const page = readFileSync(entry, "utf8")
+    .replace('<link rel="preload" as="style" href="/preview/vault.css" />', "")
+    .replace('<link rel="stylesheet" id="vaultStyle" href="/preview/vault.css" media="not all" />',
+      () => `<style id="vaultStyle" media="not all">${vault}</style>`)
     .replace(/    <link rel="modulepreload" [^>]+>/g, "")
     .replace('<link rel="stylesheet" id="homeStyle" href="/preview/home.css" />',
       () => `<style id="homeStyle">${home}</style>`)

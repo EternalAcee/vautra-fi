@@ -101,9 +101,23 @@ function paintEarningsRows(card, results, masked) {
 async function showEarnings(card, account, masked) {
   if (account.restoring) return;
   if (account.isDemo) {
-    const results = blendPools.map((p) => ({
-      value: account.demoYield?.[p.id] || { deposited: 0n, total: 0n, earned: 0n, shares: 0n },
-    }));
+    const results = blendPools.map((p) => {
+      const entry = account.demoYield?.[p.id];
+      if (!entry || !entry.deposited) {
+        return { value: { deposited: 0n, total: 0n, earned: 0n, shares: 0n } };
+      }
+      const elapsed = BigInt(Math.max(1, Math.floor((Date.now() - (entry.at || Date.now())) / 1000)));
+      const earned = (entry.deposited / 10_000n) + (entry.deposited * elapsed) / 500_000n;
+      const e = earned > 0n ? earned : 100n;
+      return {
+        value: {
+          deposited: entry.deposited,
+          earned: e,
+          total: entry.deposited + e,
+          shares: entry.deposited + e,
+        },
+      };
+    });
     account.yieldRows = results;
     paintEarningsRows(card, results, masked);
     return;
