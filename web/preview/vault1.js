@@ -26,14 +26,9 @@ export function renderVault() {
     i = keys.indexOf(k),
     noun = ["deposit", "loan", "repayment", "withdrawal"][i],
     deposited = s.deposited, debt = s.debt, collateral = s.coll,
-    unavailable = s.unavailable, legacy = s.legacy, needsAccess = s.needsProofAccess,
+    unavailable = s.unavailable,
     capacity = deposited / 2n - debt > 0n ? deposited / 2n - debt : 0n,
     current = ++renderId;
-  const privacyNote = q(".info p");
-  privacyNote.dataset.proof ??= privacyNote.textContent;
-  privacyNote.textContent = s.legacy
-    ? "This earlier vault records collateral on Stellar. Fully withdraw to start a new position with a proof."
-    : privacyNote.dataset.proof;
   let left = 0n;
   let max = [s.wallet, left, s.debt, s.debt ? 0n : s.coll][i];
   let poolMessage = "";
@@ -143,30 +138,6 @@ export function renderVault() {
       hint.textContent = s.restoring && !s.unavailable ? "" : "Balance unavailable. Retrying every 10 seconds.";
       return;
     }
-    if (s.needsProofAccess) {
-      input.disabled = q("#max").disabled = true;
-      q("#balance").textContent = q("#available").textContent = q("#limit").textContent = "—";
-      q("#status").textContent = "Verify your wallet to view your confidential collateral.";
-      hint.textContent = "";
-      action.disabled = false;
-      action.textContent = "Verify with xBull";
-      action.onclick = async () => {
-        if (pending) return;
-        pending = true;
-        action.disabled = true;
-        try {
-          const result = await window.gate.restoreSession(s.address, {interactive:true,
-            status:text=>{hint.textContent=text;}});
-          if (!result || result.address !== s.address) throw Error("Reconnect xBull.");
-          updateWallet(s, result);
-          if (current===renderId && window.pos===s) renderVault();
-        } catch (error) {
-          hint.textContent=error.message;
-          action.disabled=false;
-        } finally {pending=false;}
-      };
-      return;
-    }
     const amount = readAmount();
     if (borrow) {
       const rem = amount ? left - amount : left;
@@ -226,7 +197,7 @@ export function renderVault() {
   function refreshWallet() {
     if (s.restoring || pending || confirmed) return;
     if (deposited !== s.deposited || debt !== s.debt || collateral !== s.coll ||
-        unavailable !== s.unavailable || legacy !== s.legacy || needsAccess !== s.needsProofAccess) {
+        unavailable !== s.unavailable) {
       if (m.open && m.querySelector(".big")) m.close();
       renderVault();
       return;
@@ -254,7 +225,7 @@ export function renderVault() {
       q("#limit").textContent = "…";
       update();
     }
-    const funds = s.isDemo ? 1_000_000_0000000n : await window.gate.readLiquidity(s.legacy).catch(() => null);
+    const funds = s.isDemo ? 1_000_000_0000000n : await window.gate.readLiquidity().catch(() => null);
     if (current !== renderId || !input.isConnected || window.pos !== s) return;
     left = funds === null ? 0n : funds < capacity ? funds : capacity;
     const shown = funds === null ? "—" : left % 100000n
@@ -293,7 +264,6 @@ export function renderVault() {
         "</h2><div class=big>" +
         unit(amount) +
         "</div>" +
-        (s.legacy && deposit ? "<p class=note>This top-up stays in the earlier vault. Its collateral balance is visible on Stellar.</p>" : "") +
         row("Wallet after " + noun, unit(w)) +
         row("Vault collateral", unit(c)) +
         row("Outstanding loan", unit(d)) +
@@ -353,7 +323,7 @@ export function renderVault() {
         v: amount,
         t: Date.now(),
         w: s.wallet,
-        c: s.legacy ? s.coll : 0n,
+        c: s.coll,
         d: s.debt,
         hash: result.hash,
       });
@@ -389,21 +359,11 @@ export function renderVault() {
       sheet(
         head +
           "<h2>" +
-          (error.previous ? "Previous transaction" : ["Deposit", "Loan", "Repayment", "Withdrawal"][i]) +
-          (error.confirmed ? " confirmed" : error.pending ? " pending" : " not confirmed") +
-          '</h2><p class=note role=alert></p><button class=back>Back</button>',
+          ["Deposit", "Loan", "Repayment", "Withdrawal"][i] +
+          ' not confirmed</h2><p class=note role=alert></p><button class=back>Back</button>',
       );
       m.querySelector("[role=alert]").textContent =
         error.message || "Check xBull before retrying.";
-      if (/^[0-9a-f]{64}$/.test(error.hash)) {
-        const link=document.createElement("a");
-        link.href="https://horizon-testnet.stellar.org/transactions/"+error.hash;
-        link.className="yield-link";
-        link.textContent="View transaction ↗";
-        link.target="_blank";
-        link.rel="noopener noreferrer";
-        m.querySelector(".back").before(link);
-      }
       m.querySelector(".back").onclick = () => {
         m.close();
         if (borrow) checkPool();

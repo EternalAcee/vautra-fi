@@ -43,7 +43,7 @@ const vaultHTML =
   '<div class="hint" id="hint"></div>' +
   "</article>" +
   "</section>" +
-  '<div class="info"><p>The vault verifies your collateral with a proof. Deposits and withdrawals are visible on Stellar.</p></div>' +
+  '<div class="info"><p>Your collateral balance in the vault is private. Deposit and withdrawals are public.</p></div>' +
   "</main>" +
   '<dialog id="sheet"></dialog>';
 
@@ -261,13 +261,18 @@ window.go = function (route, returning = false, opts = {}) {
   const incoming = useVaultStyle ? vaultStyle : homeStyle;
   const outgoing = useVaultStyle ? homeStyle : vaultStyle;
 
-  // Both sets of rules are present in the deployed document at first paint.
+  // Enable incoming stylesheet first and wait for it to load before disabling the old one,
+  // preventing any white/unstyled frame on mobile Safari.
   incoming.media = "all";
-  if (!incoming.sheet && incoming.tagName === "LINK") {
-    incoming.addEventListener("load", () => {
-      if (window.route === next) outgoing.media = "not all";
-    }, { once:true });
-  } else outgoing.media = "not all";
+  const finishSwap = () => {
+    if (window.route === next) outgoing.media = "not all";
+  };
+  if (incoming.sheet) {
+    finishSwap();
+  } else {
+    incoming.addEventListener("load", finishSwap, { once: true });
+    setTimeout(finishSwap, 150);
+  }
 
   if (inYield) {
     document.body.onclick = null;
@@ -350,7 +355,6 @@ window.connect = async function (status) {
     wallet: account.public,
     xlm: account.xlm ?? 0n,
     hasTrustline: account.hasTrustline ?? true,
-    legacy:account.legacy, needsProofAccess:account.needsProofAccess,
     coll: account.private,
     deposited: account.deposited,
     debt: account.debt,
@@ -409,7 +413,7 @@ window.fundsBox = function (opts = {}) {
   const paintBalances = () => {
     const s = window.pos;
     const missing = (!s.hasWallet && s.restoring) || s.walletUnavailable;
-    d.querySelector("#fb-vautra").textContent = (s.needsProofAccess || s.restoring && !s.hasVault || s.unavailable) ? "—" : formatUsd(s.coll);
+    d.querySelector("#fb-vautra").textContent = (s.restoring && !s.hasVault || s.unavailable) ? "—" : formatUsd(s.coll);
     d.querySelector("#fb-usdc").textContent = missing ? "—" : tokenAmount(s.wallet) + " USDC";
     d.querySelector("#fb-xlm").textContent = missing ? "—" : tokenAmount(s.xlm);
     const fund = d.querySelector("#fb-fund");
@@ -487,7 +491,7 @@ window.accountBox = function () {
 
 // The cached view can paint before the asynchronous wallet module loads.
 window.addEventListener("vautra-restored", () => {
-  if (window.route === "Yield") return; // The existing pool selector observes wallet restoration.
+  if (window.route === "Yield") renderYield();
   else if (VAULT_ROUTES.includes(window.route)) renderVault();
   else renderHome({ inPlaceIntro: false });
 });

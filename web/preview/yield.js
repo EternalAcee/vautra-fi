@@ -17,7 +17,6 @@ export function renderYield() {
   const unit = (n) => n === null ? "—" : window.gate.formatExact(n) + " " + pools.selected.symbol;
   const needsLoan = () => pools.selected?.symbol === "USDC" && account?.debt === 0n && !account.restoring && !account.unavailable && !withdraw;
   const active = () => pools.connected && window.pos === account;
-  let waitingForWallet = false;
   let position,
     withdraw = false,
     pending = false,
@@ -164,7 +163,6 @@ export function renderYield() {
     update();
   };
   function selectMarket() {
-    waitingForWallet = false;
     ++revision;
     clearTimeout(refreshTimer);
     position = null;
@@ -203,7 +201,6 @@ export function renderYield() {
       q("#status").textContent =
         "Connect your wallet to view your Blend position.";
     } else if (account.restoring) {
-      waitingForWallet = true;
       pending = true;
       summaryCard?.classList.add("is-loading");
       action.textContent = "Syncing…";
@@ -405,11 +402,6 @@ export function renderYield() {
     }
   };
   watchWallet(account, () => {
-    if (waitingForWallet && !account.restoring) {
-      waitingForWallet = false;
-      refresh();
-      return;
-    }
     if (position && !pending) {
       paintPosition(position);
       if (useMax && !withdraw) input.value = window.gate.formatExact(limit());

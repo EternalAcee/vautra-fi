@@ -169,10 +169,8 @@ export function walletPositions(client, usdc, owner) {
 
 // Read the actual settlement transfers. A full withdrawal request uses an
 // i128 sentinel and its payout can grow between preview and confirmation.
-export async function walletActivity(horizon, usdc, owner, units, vault, proof) {
+export async function walletActivity(horizon, usdc, owner, units, vault) {
   const vaultId = address(vault).toXDR("base64");
-  const wrapId = proof && address(proof.wrap).toXDR("base64");
-  const proofId = proof && address(proof.vault).toXDR("base64");
   const holder = address(owner).toXDR("base64");
   const methods = new Map(["Deposit", "Borrow", "Repay", "Withdraw"].map(kind =>
     [symbol(kind.toLowerCase()).toXDR("base64"), kind]));
@@ -185,7 +183,7 @@ export async function walletActivity(horizon, usdc, owner, units, vault, proof) 
       if (!op.transaction_successful || op.type !== "invoke_host_function") continue;
       const [contract, method, user, amount] = op.parameters ?? [];
       // The deployed vault takes (holder, amount, ...) in integer stroops.
-      if (contract?.value === vaultId || (proof && [wrapId, proofId].includes(contract?.value))) {
+      if (contract?.value === vaultId) {
         const k = methods.get(method?.value);
         if (!k || user?.value !== holder || amount?.type !== "I128") continue;
         const v = scValToNative(xdr.ScVal.fromXDR(amount.value, "base64"));
