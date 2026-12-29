@@ -341,11 +341,9 @@ function clearOpening(address) {
   try { sessionStorage.removeItem(openingKey(address)); } catch {}
 }
 function commitmentMatches(ct, opening) {
-  if (!ct?.spendableCommitment || !opening) return false;
+  if (!ct?.spendableBalance || !opening) return false;
   try {
-    return Buffer.from(pointToBytes(commit(opening.v, opening.r))).equals(
-      Buffer.from(pointToBytes(ct.spendableCommitment)),
-    );
+    return commit(opening.v, opening.r).equals(ct.spendableBalance);
   } catch {
     return false;
   }

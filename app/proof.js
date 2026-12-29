@@ -6,24 +6,29 @@ import register from "../node_modules/stellar-confidential-token-sdk/circuits/re
 import withdraw from "../node_modules/stellar-confidential-token-sdk/circuits/withdraw.json";
 import regKey from "../node_modules/stellar-confidential-token-sdk/circuits/vks/register.vk.bin";
 import outKey from "../node_modules/stellar-confidential-token-sdk/circuits/vks/withdraw.vk.bin";
+
+const threads =
+  typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated
+    ? Math.min(4, globalThis.navigator?.hardwareConcurrency || 2)
+    : 1;
+
 setUltraHonkBackendLoader(async () => {
   const { UltraHonkBackend } = await import("/runtime/bb/index.js");
   return class extends UltraHonkBackend {
     constructor(code) {
-      super(code, { threads: 1 });
+      super(code, { threads });
     }
   };
 });
+
+const provers = {};
+
 export async function prove(name, inputs, key) {
   const artifact = name === "register" ? register : withdraw;
   if (
     !Buffer.from(key).equals(Buffer.from(name === "register" ? regKey : outKey))
   )
     throw Error("Unexpected verification key. Transaction stopped.");
-  const prover = new CircuitProver(artifact);
-  try {
-    return (await prover.prove(inputs)).proof;
-  } finally {
-    await prover.destroy();
-  }
+  provers[name] ??= new CircuitProver(artifact);
+  return (await provers[name].prove(inputs)).proof;
 }

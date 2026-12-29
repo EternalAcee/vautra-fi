@@ -141,12 +141,16 @@ export async function proofCall(client, s, kind, value, before, status) {
       : null;
     if (blindWitness) next = blindWitness.next;
 
-    // Run independent proofs concurrently (Noir register, Noir blind-refresh, Groth16 threshold).
-    const [regProof, blindProof, pledgeProof] = await Promise.all([
-      regWitness ? prove("register", regWitness.inputs, regVk) : null,
-      blindWitness ? prove("withdraw", blindWitness.inputs, wdVk) : null,
-      threshold(keys, address, next, position, 1),
-    ]);
+    // Run Groth16 threshold proof in its Web Worker while Barretenberg proofs run serially
+    // (UltraHonkBackend shares a single WASM linear memory on the main thread).
+    const pledgePromise = threshold(keys, address, next, position, 1);
+    const regProof = regWitness
+      ? await prove("register", regWitness.inputs, regVk)
+      : null;
+    const blindProof = blindWitness
+      ? await prove("withdraw", blindWitness.inputs, wdVk)
+      : null;
+    const pledgeProof = await pledgePromise;
 
     const registration = regWitness ? encodeRegisterData(regWitness, regProof) : none();
     const blind = blindWitness ? encodeWithdrawData(blindWitness, blindProof) : none();
