@@ -128,6 +128,23 @@ if (loan) {
       ),
     );
 
+    function lift(el) {
+      const distance = innerWidth < 761 ? 76 : 92;
+      el.animate(
+        [
+          {
+            opacity: 0,
+            transform: "translateY(" + distance + "px)",
+          },
+          { opacity: 1, transform: "translateY(0)" },
+        ],
+        {
+          duration: 780,
+          easing: "cubic-bezier(.18,.75,.22,1)",
+        },
+      );
+    }
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -135,22 +152,26 @@ if (loan) {
           const el = entry.target;
           observer.unobserve(el);
           el.style.opacity = "";
-          el.animate(
-            [
-              {
-                opacity: 0,
-                transform: "translateY(" + (isMobile ? 22 : 42) + "px)",
-              },
-              { opacity: 1, transform: "translateY(0)" },
-            ],
-            {
-              duration: isMobile ? 360 : 520,
-              easing: "cubic-bezier(.18,.75,.22,1)",
-            },
-          );
+          lift(el);
+          if (el.matches(".device")) {
+            all(".phone>*").forEach((a, j) =>
+              a.animate(
+                [
+                  { opacity: 0, transform: "translateY(14px)" },
+                  { opacity: 1, transform: "none" },
+                ],
+                {
+                  duration: 480,
+                  delay: 320 + j * 65,
+                  fill: "backwards",
+                  easing: "ease-out",
+                },
+              ),
+            );
+          }
         }
       },
-      { rootMargin: "0px 0px 8% 0px" },
+      { rootMargin: "0px 0px -4% 0px" },
     );
 
     all(
