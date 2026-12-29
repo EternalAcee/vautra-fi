@@ -139,33 +139,6 @@ export function renderVault() {
       return;
     }
   if (!s.isDemo) window.gate?.warmProof?.();
-  if (s.needsUnlock) {
-    input.disabled = q("#max").disabled = true;
-    q("#balance").textContent = q("#available").textContent = "—";
-    q("#status").textContent = "Unlock with xBull to view your private collateral.";
-    action.disabled = false;
-    action.textContent = "Unlock collateral";
-    action.onclick = async () => {
-      if (pending) return;
-      pending = true;
-      action.disabled = true;
-      try {
-        const result = await window.gate.restoreSession(s.address, {
-          interactive: true,
-          status: (text) => { hint.textContent = text; },
-        });
-        if (!result || result.address !== s.address) throw Error("Reconnect xBull.");
-        updateWallet(s, result);
-        if (current === renderId && window.pos === s) renderVault();
-      } catch (err) {
-        hint.textContent = err.message;
-        action.disabled = false;
-      } finally {
-        pending = false;
-      }
-    };
-    return;
-  }
   const amount = readAmount();
     if (borrow) {
       const rem = amount ? left - amount : left;

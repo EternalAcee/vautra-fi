@@ -321,7 +321,7 @@ const sessionKeyName = (address) => "vautra_key:" + ids.token + ":" + address;
 function saveSessionKey(address, derived) {
   if (!address || !derived) return;
   try {
-    sessionStorage.setItem(
+    localStorage.setItem(
       sessionKeyName(address),
       JSON.stringify({ sk: String(derived.sk), addrF: String(derived.addrF) }),
     );
@@ -330,7 +330,7 @@ function saveSessionKey(address, derived) {
 function readSessionKey(address) {
   if (!address) return null;
   try {
-    const raw = JSON.parse(sessionStorage.getItem(sessionKeyName(address)));
+    const raw = JSON.parse(localStorage.getItem(sessionKeyName(address)));
     if (!raw || !/^\d+$/.test(raw.sk) || !/^\d+$/.test(raw.addrF)) return null;
     return { sk: BigInt(raw.sk), addrF: BigInt(raw.addrF) };
   } catch {
@@ -339,14 +339,14 @@ function readSessionKey(address) {
 }
 function clearSessionKey(address) {
   if (!address) return;
-  try { sessionStorage.removeItem(sessionKeyName(address)); } catch {}
+  try { localStorage.removeItem(sessionKeyName(address)); } catch {}
 }
 
 const openingKey = (address) => "vautra_opening:" + ids.vault + ":" + address;
 function saveOpening(address, opening, nonce) {
   if (!address || !opening) return;
   try {
-    sessionStorage.setItem(
+    localStorage.setItem(
       openingKey(address),
       JSON.stringify({ v: String(opening.v), r: String(opening.r), nonce: String(nonce ?? 0n) }),
     );
@@ -354,7 +354,7 @@ function saveOpening(address, opening, nonce) {
 }
 function readOpening(address) {
   try {
-    const raw = JSON.parse(sessionStorage.getItem(openingKey(address)));
+    const raw = JSON.parse(localStorage.getItem(openingKey(address)));
     if (!raw || !/^\d+$/.test(raw.v) || !/^\d+$/.test(raw.r)) return null;
     return { v: BigInt(raw.v), r: BigInt(raw.r), nonce: /^\d+$/.test(raw.nonce) ? BigInt(raw.nonce) : 0n };
   } catch {
@@ -363,7 +363,7 @@ function readOpening(address) {
 }
 function clearOpening(address) {
   if (!address) return;
-  try { sessionStorage.removeItem(openingKey(address)); } catch {}
+  try { localStorage.removeItem(openingKey(address)); } catch {}
 }
 function commitmentMatches(ct, opening) {
   if (!ct?.spendableBalance || !opening) return false;

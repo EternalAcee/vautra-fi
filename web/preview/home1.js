@@ -24,7 +24,7 @@ export const coinLogos = {
 };
 
 function icon(k) {
-  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[k] + '" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return '<svg width="20" height="20" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[k] + '" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 }
 
 const slides = [
