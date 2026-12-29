@@ -98,7 +98,7 @@ function publish(s, fields, rerender = false) {
   schedule(s);
   if (!changed) return;
   document.querySelector("#fundsBox")?.dispatchEvent(new Event("balances"));
-  if (!rerender) repaint?.();
+  if (!rerender || window.route === "Yield") repaint?.();
 }
 
 // A confirmed operation supersedes every earlier network request.

@@ -389,11 +389,21 @@ export function renderVault() {
       sheet(
         head +
           "<h2>" +
-          ["Deposit", "Loan", "Repayment", "Withdrawal"][i] +
-          ' not confirmed</h2><p class=note role=alert></p><button class=back>Back</button>',
+          (error.previous ? "Previous transaction" : ["Deposit", "Loan", "Repayment", "Withdrawal"][i]) +
+          (error.confirmed ? " confirmed" : error.pending ? " pending" : " not confirmed") +
+          '</h2><p class=note role=alert></p><button class=back>Back</button>',
       );
       m.querySelector("[role=alert]").textContent =
         error.message || "Check xBull before retrying.";
+      if (/^[0-9a-f]{64}$/.test(error.hash)) {
+        const link=document.createElement("a");
+        link.href="https://horizon-testnet.stellar.org/transactions/"+error.hash;
+        link.className="yield-link";
+        link.textContent="View transaction ↗";
+        link.target="_blank";
+        link.rel="noopener noreferrer";
+        m.querySelector(".back").before(link);
+      }
       m.querySelector(".back").onclick = () => {
         m.close();
         if (borrow) checkPool();

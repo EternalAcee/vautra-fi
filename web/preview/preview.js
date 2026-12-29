@@ -261,18 +261,13 @@ window.go = function (route, returning = false, opts = {}) {
   const incoming = useVaultStyle ? vaultStyle : homeStyle;
   const outgoing = useVaultStyle ? homeStyle : vaultStyle;
 
-  // Enable incoming stylesheet first and wait for it to load before disabling the old one,
-  // preventing any white/unstyled frame on mobile Safari.
+  // Both sets of rules are present in the deployed document at first paint.
   incoming.media = "all";
-  const finishSwap = () => {
-    if (window.route === next) outgoing.media = "not all";
-  };
-  if (incoming.sheet) {
-    finishSwap();
-  } else {
-    incoming.addEventListener("load", finishSwap, { once: true });
-    setTimeout(finishSwap, 150);
-  }
+  if (!incoming.sheet && incoming.tagName === "LINK") {
+    incoming.addEventListener("load", () => {
+      if (window.route === next) outgoing.media = "not all";
+    }, { once:true });
+  } else outgoing.media = "not all";
 
   if (inYield) {
     document.body.onclick = null;
@@ -492,7 +487,7 @@ window.accountBox = function () {
 
 // The cached view can paint before the asynchronous wallet module loads.
 window.addEventListener("vautra-restored", () => {
-  if (window.route === "Yield") renderYield();
+  if (window.route === "Yield") return; // The existing pool selector observes wallet restoration.
   else if (VAULT_ROUTES.includes(window.route)) renderVault();
   else renderHome({ inPlaceIntro: false });
 });

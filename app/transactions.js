@@ -10,23 +10,33 @@ export async function readSourceAccount(server, address) {
 }
 
 // Use the SDK's simulation and assembly, with a shorter wait for confirmation.
-// Only the read is repeated. Never re-sign or re-submit on a slow response.
+// Bound vault preparation separately from the wallet prompt and submission.
 export async function invoke(server, contract, method, args, signer, simulate) {
+  const prepare = async request => {
+    if (!signer.confirm) return request;
+    let timer;
+    try {
+      return await Promise.race([request, new Promise((_,reject)=>{
+        timer = setTimeout(()=>reject(Error("Stellar took too long to prepare the transaction. Nothing was sent.")),12000);
+      })]);
+    } finally { clearTimeout(timer); }
+  };
   const prepared = signer.source;
   const source = prepared && performance.now() - prepared.started < 2000 &&
       prepared.account.accountId() === signer.publicKey
     ? prepared.account
-    : await server.getAccount(signer.publicKey);
+    : await prepare(server.getAccount(signer.publicKey));
   const config = { networkPassphrase: Networks.TESTNET, fee: BASE_FEE };
   const tx = new TransactionBuilder(source, config)
     .addOperation(new Contract(contract).call(method, ...args))
     .setTimeout(180)
     .build();
-  const sim = await (simulate ? simulate(tx) : server.simulateTransaction(tx));
+  const sim = await prepare(simulate ? simulate(tx) : server.simulateTransaction(tx));
   if (rpc.Api.isSimulationError(sim))
     throw Error(`simulate ${method} failed: ${sim.error}`);
   const unsigned = rpc.assembleTransaction(tx, sim).build();
   const signed = TransactionBuilder.fromXDR(await signer.sign(unsigned.toXDR()), Networks.TESTNET);
+  if (signer.confirm) return signer.confirm(server, signed, signer);
   const hash = signed.hash().toString("hex");
   const sent = await server.sendTransaction(signed);
   if (sent.status === "ERROR")

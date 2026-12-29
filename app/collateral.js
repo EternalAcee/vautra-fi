@@ -51,19 +51,23 @@ export async function proofCall(client, s, kind, value, before, status) {
   const method = kind.toLowerCase();
   if (kind === "Repay") return [ids.vault,method,args];
   status("Verifying collateral on this device…");
-  const existing = before.registered ? await engine.spendableForProof() : {v:0n,r:0n};
+  // sync() just verified both commitments for this operation.
+  const existing = before.registered ? (await engine.current()).spendable : {v:0n,r:0n};
   if (kind === "Borrow") {
     args.push(await threshold(keys,address,existing,position,2,value));
     return [ids.vault,method,args];
   }
   const key = async id => (await client.simulate(ids.verifier,"get_verification_key",[xdr.ScVal.scvU32(id)])).bytes();
-  async function redeem(opening, n) {
+  async function redeem(opening, n, verify) {
     const [kAudS,vk] = await Promise.all([client.auditorKey(0),key(1)]);
     const w = buildWithdrawWitness({keys,v:opening.v,r:opening.r,amount:n,kAudS});
-    return {data:encodeWithdrawData(w,await prove("withdraw",w.inputs,vk)), next:w.next};
+    // The witness fixes the next opening. Its two proofs can run together.
+    const [proof,check] = await Promise.all([prove("withdraw",w.inputs,vk),verify(w.next)]);
+    return {data:encodeWithdrawData(w,proof), next:w.next, check};
   }
+  let outcome;
   if (kind === "Deposit") {
-    let registration = none(), blind = none();
+    let registration = none(), blind = none(), pledge;
     if (!before.registered) {
       const witness = buildRegisterWitness(keys,address);
       registration = encodeRegisterData(witness,await prove("register",witness.inputs,await key(0)));
@@ -71,17 +75,19 @@ export async function proofCall(client, s, kind, value, before, status) {
     const pending = (await engine.current()).receiving;
     let next = {v:existing.v + pending.v + value, r:fpAdd(existing.r,pending.r)};
     if (!next.r) {
-      const refreshed = await redeem(next,0n);
+      const refreshed = await redeem(next,0n,opening=>threshold(keys,address,opening,position,1));
+      pledge = refreshed.check;
       blind = refreshed.data;
       next = refreshed.next;
     }
-    args.push(registration,blind,await threshold(keys,address,next,position,1));
+    args.push(registration,blind,pledge ?? await threshold(keys,address,next,position,1));
+    outcome = next;
   } else {
     if (kind !== "Withdraw" || position.debt) throw Error("Repay your loan first.");
-    const {data,next} = await redeem(existing,value);
-    const unlock = await threshold(keys,address,existing,position,3);
+    const {data,next,check:unlock} = await redeem(existing,value,()=>threshold(keys,address,existing,position,3));
     const relock = next.v ? await threshold(keys,address,next,{...position,nonce:position.nonce+1n},1) : none();
     args.push(data,unlock,relock);
+    outcome = next;
   }
-  return [ids.wrap,method,args];
+  return [ids.wrap,method,args,outcome];
 }

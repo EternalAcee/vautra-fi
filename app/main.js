@@ -21,6 +21,7 @@ import {
   skSigningPayload,
   skSigningMessage,
   pointToBytes,
+  commit,
   buildRegisterWitness,
   encodeRegisterData,
   buildWithdrawWitness,
@@ -28,6 +29,7 @@ import {
 } from "stellar-confidential-token-sdk";
 import ids from "../testnet/deployment.json" with { type: "json" };
 import privateIds from "../testnet/proof.json" with { type: "json" };
+import { checkPrevious, confirmVault } from "./vault-confirm.js";
 import { proofCall } from "./collateral.js";
 import { prove } from "./proof.js";
 import { invoke, readSourceAccount } from "./transactions.js";
@@ -301,24 +303,52 @@ async function horizonBalance(address) {
 
 // The account and its exact USDC trustline come from the same Stellar ledger.
 // This also works during an outage of Horizon's account endpoint.
-async function ledgerBalance(address) {
+async function ledgerBalance(address, extra = []) {
   const accountId = Keypair.fromPublicKey(address).xdrAccountId();
   const native = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId }));
   const trust = xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({
     accountId, asset: usdc.toTrustLineXDRObject(),
   }));
-  const { entries } = await client.server.getLedgerEntries(native, trust);
+  const { entries, latestLedger } = await client.server.getLedgerEntries(native, trust, ...extra);
   const find = key => entries.find(e => e.key.toXDR("base64") === key.toXDR("base64"))?.val;
   const account = find(native)?.account();
   if (!account) throw Error("Wallet account missing from ledger.");
   const line = find(trust)?.trustLine();
   const hasTrustline = !!(line && (line.flags() & 1));
   return {
+    ...(extra.length ? { latestLedger, extra:extra.map(k=>find(k)?.contractData().val()) } : {}),
     value: hasTrustline ? BigInt(line.balance().toString()) : 0n,
     xlm: BigInt(account.balance().toString()),
     hasTrustline,
     need: hasTrustline ? null : "Add testnet USDC in xBull and reconnect before depositing.",
   };
+}
+
+// One ledger read verifies the wallet, loan and commitment at the same height.
+// Replaying token history is only needed when preparing a fresh proof.
+async function confirmedBalances(s, before, receipt, delta, loanDelta, outcome) {
+  const h = addressArg(s.address);
+  const key = (contract, entry) => xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
+    contract:new Address(contract).toScAddress(), key:entry,
+    durability:xdr.ContractDataDurability.persistent(),
+  }));
+  const account = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Account"), h]);
+  const balance = await ledgerBalance(s.address, [
+    key(privateIds.vault,h), key(privateIds.token,account),
+  ]);
+  if (balance.latestLedger < receipt.ledger || balance.extra.some(v=>!v)) return null;
+  const [p, token] = balance.extra.map(v=>scValToNative(v));
+  const opening = outcome ?? (await s.engine.current()).spendable;
+  const deposited = before.private + delta;
+  if (!balance.hasTrustline || balance.value !== before.public-delta+loanDelta ||
+      p.debt !== before.debt+loanDelta || p.nonce <= before.position.nonce ||
+      p.locked !== (deposited>0n) || opening.v !== deposited ||
+      !Buffer.from(token.spending_public_key).equals(Buffer.from(pointToBytes(s.keys.Y))) ||
+      !Buffer.from(token.spendable_commitment).equals(Buffer.from(pointToBytes(commit(opening.v, opening.r)))))
+    return null;
+  s.verified = {nonce:p.nonce, deposited};
+  return {...before, public:balance.value, xlm:balance.xlm, position:p,
+    private:deposited, deposited, debt:p.debt, registered:true};
 }
 
 async function publicBalance(address) {
@@ -345,9 +375,9 @@ async function confidentialState(s) {
     throw Error("Confidential account does not match this wallet.");
   return s.engine.sync();
 }
-async function sync(s) {
+async function sync(s, route) {
   const [balance, confidential, position] = await Promise.all([
-    publicBalance(s.address), confidentialState(s), positionFor(s.address),
+    publicBalance(s.address), confidentialState(s), route ?? positionFor(s.address),
   ]);
   const value = confidential?.spendable.v ?? 0n;
   if (position.legacy !== s.legacy && (position.locked || position.legacy || value))
@@ -443,7 +473,7 @@ async function loadWallet(wallet, status) {
   const engine = legacy ? createEngine(keys,address,cursor) : new StateEngine({client:proofClient,keys,address,store:new MemoryStore(),fromLedger:privateIds.tokenLedger});
   const next = { address, keys, engine, wallet, legacy, client:legacy ? client : proofClient };
   status("Checking Stellar testnet…");
-  const result = await sync(next);
+  const result = await balanceRead(sync(next));
   await wallet.checkWallet(address);
   if (session !== previous) throw Error("Wallet disconnected.");
   session = next;
@@ -487,17 +517,19 @@ async function transact(kind, amount, status = () => {}) {
     const deposit = kind === "Deposit";
     await s.wallet.checkWallet(s.address);
     let before, liquidity, source;
-    const route = await positionFor(s.address);
+    await checkPrevious(client.server, s.address);
+    const route = await balanceRead(positionFor(s.address));
+    let restored;
     if (deposit && route.legacy && !window.pos?.legacy) throw Error("Vault changed. Review your position before depositing.");
     if (s !== session) throw Error("Wallet disconnected.");
     if (route.legacy && loan && s.partial) s.legacy = true;
     if (s.legacy !== route.legacy || !s.engine && !route.legacy) {
-      await loadWallet(s.wallet, status);
+      restored = await loadWallet(s.wallet, status);
       s = session;
     }
     if (!s || session !== s) throw Error("Wallet disconnected.");
     if (!s.legacy) {
-      [before, liquidity] = await Promise.all([sync(s), kind === "Borrow" ? readLiquidity(false) : null]);
+      [before, liquidity] = await balanceRead(Promise.all([restored ?? sync(s,route), kind === "Borrow" ? readLiquidity(false) : null]));
     } else if (loan) {
       [before, liquidity, source] = await Promise.all([
         loanState(s.address),
@@ -529,6 +561,7 @@ async function transact(kind, amount, status = () => {}) {
     )
       throw Error("Insufficient USDC.");
     const signer = {
+      confirm: confirmVault,
       publicKey: address,
       source,
       async sign(tx) {
@@ -569,17 +602,19 @@ async function transact(kind, amount, status = () => {}) {
       },
     };
     if (!s.legacy) {
-      const [target, method, args] = await proofCall(proofClient, s, kind, amount, before, status);
+      const [target, method, args, outcome] = await balanceRead(
+        proofCall(proofClient, s, kind, amount, before, status), 45000,
+        "Collateral verification timed out. Nothing was sent.",
+      );
       hash = await invoke(client.server, target, method, args, signer);
       const delta = deposit ? amount : kind === "Withdraw" ? -amount : 0n;
       const loanDelta = kind === "Borrow" ? amount : kind === "Repay" ? -amount : 0n;
-      for (let attempt=0; attempt<4; attempt++) {
-        const after = await sync(s);
-        if (after.private === before.private + delta && after.debt === before.debt + loanDelta &&
-            after.public === before.public - delta + loanDelta && after.position.locked === (after.private>0n))
-          return {...after,hash};
-        await new Promise(done=>setTimeout(done,500));
-      }
+      const quick = await balanceRead(confirmedBalances(s,before,signer.receipt,delta,loanDelta,outcome), 2200).catch(()=>null);
+      if (quick) return {...quick,hash};
+      const after = await balanceRead(sync(s), 3500);
+      if (after.private === before.private + delta && after.debt === before.debt + loanDelta &&
+          after.public === before.public - delta + loanDelta && after.position.locked === (after.private>0n))
+        return {...after,hash};
       throw Error("Check proof vault balance.");
     }
     const proofKey = () =>
@@ -658,11 +693,7 @@ async function transact(kind, amount, status = () => {}) {
       if (available < amount)
         throw Error("Insufficient USDC in the lending pool. Review your loan amount.");
     }
-    if (hash)
-      throw Error(
-        "Confirmed on Stellar. Reconnect to refresh your balance. Do not resubmit. " +
-          hash,
-      );
+    if (hash) throw Object.assign(Error("Confirmed on Stellar. Reconnect to refresh your balance. Do not resubmit."), {hash,confirmed:true});
     throw e;
   } finally {
     busy = false;
@@ -801,10 +832,10 @@ async function fundTestnet(status = () => {}) {
     busy = false;
   }
 }
-function balanceRead(request, limit = 9000) {
+function balanceRead(request, limit = 9000, message = "Balance read timed out.") {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(Error("Balance read timed out.")), limit);
+    timer = setTimeout(() => reject(Error(message)), limit);
   });
   return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
 }
