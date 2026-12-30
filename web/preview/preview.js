@@ -53,6 +53,7 @@ window.lastBorrowDone = false;
 window.restoringSession = false;
 
 const SESSION_KEY = "vautra_last_wallet";
+const DEMO_KEY = "vautra_demo_active";
 const ONBOARDING_KEY = "vautra_onboarding_seen";
 const LOGS_PREFIX = "vautra_logs:";
 const VAULT_ROUTES = ["Deposit", "Borrow", "Repay", "Withdraw"];
@@ -320,8 +321,11 @@ function needsFunding(p) {
   return !p.hasTrustline || (p.wallet ?? 0n) === 0n || (p.xlm ?? 0n) === 0n;
 }
 
-window.startDemo = function () {
+window.startDemo = function (targetRoute = "Home") {
   markOnboardingSeen();
+  try {
+    sessionStorage.setItem(DEMO_KEY, "1");
+  } catch {}
   window.restoringSession = false;
   window.pos = {
     address: "GDEMOVAUTRAFIINTERACTIVEDEMOWALLET000000000000000000DEMO",
@@ -338,13 +342,16 @@ window.startDemo = function () {
     demoYield: {},
     logs: [],
   };
-  window.go("Home", false, { replace: true });
+  window.go(targetRoute, false, { replace: true });
 };
 
 window.connect = async function (status, walletId) {
   if (!window.gate)
     throw Error("Wallet support is still loading. Please retry.");
   const account = await window.gate.connect(status, walletId);
+  try {
+    sessionStorage.removeItem(DEMO_KEY);
+  } catch {}
   saveWallet(account.address, account.walletId || walletId || "xbull");
   markOnboardingSeen();
   window.restoringSession = false;
@@ -472,6 +479,7 @@ window.fundsBox = function (opts = {}) {
     } catch {}
     try {
       localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(DEMO_KEY);
     } catch {}
     stopBalances(window.pos);
     window.pos = null;
@@ -496,8 +504,19 @@ window.addEventListener("vautra-restored", () => {
   else renderHome({ inPlaceIntro: false });
 });
 
+const isDemoReload = (() => {
+  try {
+    return sessionStorage.getItem(DEMO_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
+
 if (/^#demo$/i.test(location.hash)) {
-  window.startDemo();
+  window.startDemo("Home");
+} else if (isDemoReload) {
+  const hashRoute = normalizeRoute(location.hash).replace(/-guest$/, "");
+  window.startDemo(APP_ROUTES.includes(hashRoute) ? hashRoute : "Home");
 } else {
   const initialRoute = resolveInitialRoute();
   window.go(initialRoute, false, { replace: true });
