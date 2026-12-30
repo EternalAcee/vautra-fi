@@ -37,12 +37,43 @@ import { walletActivity, blendAsset, blendPosition, readBlendPool, submitBlend, 
 const networkPassphrase = Networks.TESTNET;
 const WALLET_ID_KEY = "vautra_wallet_id";
 let kitReady = false;
+const WALLET_BADGES = {
+  albedo: ["#1b2234", "#93c5fd", "A"],
+  xbull: ["#241838", "#f59e0b", "xB"],
+  varial: ["#26150b", "#ea7f2e", "V"],
+  fordefi: ["#102a30", "#38bdf8", "F"],
+  rabet: ["#1f2430", "#e5e7eb", "R"],
+  lobstr: ["#0d2847", "#60a5fa", "L"],
+  hana: ["#231636", "#c084fc", "H"],
+  klever: ["#2e1233", "#f472b6", "K"],
+  onekey: ["#0e2e1c", "#4ade80", "1K"],
+  bitget: ["#0a2d3d", "#22d3ee", "B"],
+  cactus: ["#112e1e", "#86efac", "C"],
+};
+function walletIconSvg(name = "", id = "") {
+  const key = (id + " " + name).toLowerCase();
+  const match = Object.entries(WALLET_BADGES).find(([k]) => key.includes(k));
+  const [bg, fg, label] = match ? match[1] : ["#232225", "#f3f4f6", (name.trim()[0] || "W").toUpperCase()];
+  const fontSize = label.length > 1 ? 16 : 20;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><rect width="44" height="44" rx="22" fill="${bg}"/><rect x="1" y="1" width="42" height="42" rx="21" fill="none" stroke="${fg}" stroke-opacity="0.35" stroke-width="1.5"/><text x="22" y="22" dy=".36em" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="${fontSize}" font-weight="700" fill="${fg}">${label}</text></svg>`;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
 function ensureKit() {
   if (kitReady || typeof window === "undefined") return;
   kitReady = true;
+  const modules = defaultModules().map((m) => {
+    if (typeof m.productIcon === "string" && !m.productIcon.startsWith("data:")) {
+      Object.defineProperty(m, "productIcon", {
+        value: walletIconSvg(m.productName, m.productId),
+        configurable: true,
+        enumerable: true,
+      });
+    }
+    return m;
+  });
   StellarWalletsKit.init({
     network: KitNetworks.TESTNET,
-    modules: defaultModules(),
+    modules,
     theme: SwkAppDarkTheme,
   });
 }
