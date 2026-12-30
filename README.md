@@ -61,7 +61,7 @@ Normally in DeFi lending, anyone can look up your wallet on a block explorer and
 ### Option 1: Try It Live
 
 1. Open **https://vautra-fi.vercel.app** (or **https://vautra-fi.vercel.app/app**).
-2. **No wallet? Use the Demo:** Click **Launch app** → **Connect wallet** → **Try interactive demo**. You start with `1,000.00` demo USDC and `500.00` demo XLM to test Deposit, Borrow, Yield, Repay, and Withdraw.
+2. **No wallet? Use the Demo:** Click **Try demo** on the homepage (or **Launch app** → **Connect wallet** → **Try interactive demo**). You start with `1,000.00` demo USDC and `500.00` demo XLM to test Deposit, Borrow, Yield, Repay, and Withdraw.
 3. **With a Stellar Wallet (via Stellar Wallets Kit on Stellar Testnet):**
    - **Recommended for mobile & desktop:** **xBull** (browser extension on desktop, or `https://wallet.xbull.app` on mobile) — its connection and signing experience was seamless across both mobile and desktop.
    - **Recommended for desktop:** **Varial** browser extension is also supported directly from the Connect Wallet screen (alongside additional wallets via Stellar Wallets Kit).

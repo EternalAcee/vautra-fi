@@ -496,8 +496,12 @@ window.addEventListener("vautra-restored", () => {
   else renderHome({ inPlaceIntro: false });
 });
 
-const initialRoute = resolveInitialRoute();
-window.go(initialRoute, false, { replace: true });
+if (/^#demo$/i.test(location.hash)) {
+  window.startDemo();
+} else {
+  const initialRoute = resolveInitialRoute();
+  window.go(initialRoute, false, { replace: true });
+}
 if (window.pos?.restoring) {
   const account = window.pos;
   const start = () => {
