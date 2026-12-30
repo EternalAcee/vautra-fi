@@ -90,6 +90,10 @@ Open **http://127.0.0.1:4173/** (or **http://127.0.0.1:4173/app**).
 
 ## Stellar Testnet Contracts & Verified Transactions
 
+### Repository Layout
+- **`contracts/proof-vault/`** — **Active** ZK range-proof vault (`src/lib.rs`), atomic wrapper (`wrap/src/lib.rs`), and Groth16 threshold circuit (`proof/threshold.circom`).
+- **`contracts/src/lib.rs`** & **`testnet/deployment.json`** — Earlier Gate 1/2 legacy vault (kept for historical receipts and legacy-debt compatibility in Blend Yield).
+
 ### Active Contracts (Stellar Testnet)
 
 | Component | Contract ID |
