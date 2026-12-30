@@ -341,11 +341,11 @@ window.startDemo = function () {
   window.go("Home", false, { replace: true });
 };
 
-window.connect = async function (status) {
+window.connect = async function (status, walletId) {
   if (!window.gate)
     throw Error("Wallet support is still loading. Please retry.");
-  const account = await window.gate.connect(status);
-  saveWallet(account.address, "xbull");
+  const account = await window.gate.connect(status, walletId);
+  saveWallet(account.address, account.walletId || walletId || "xbull");
   markOnboardingSeen();
   window.restoringSession = false;
   window.pos = {

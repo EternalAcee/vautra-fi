@@ -398,14 +398,16 @@ export function renderHome(opts = {}) {
     }
     if (link.matches(".choice")) {
       connecting = true;
+      const walletId = link.dataset.walletId || "modal";
+      const label = walletId === "varial" ? "Varial" : walletId === "xbull" ? "xBull" : "your wallet";
       const status = document.querySelector(".box small");
       const notify = (message) => {
         if (status) status.textContent = message;
       };
-      notify("Approve the connection in xBull.");
+      notify("Approve the connection in " + label + ".");
       link.setAttribute("aria-disabled", "true");
-      window.connect(notify).catch((error) => {
-        notify(error.message || "xBull did not connect. Try again.");
+      window.connect(notify, walletId).catch((error) => {
+        notify(error.message || label + " did not connect. Try again.");
         connecting = false;
         link.removeAttribute("aria-disabled");
       });

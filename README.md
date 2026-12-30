@@ -30,7 +30,8 @@ Normally in DeFi lending, anyone can look up your wallet on a block explorer and
 ## How It Works (Plain + Technical)
 
 1. **Private Collateral (`Wrap` + Confidential Tokens):**
-   - When you connect **xBull**, your browser asks for one signature to create your private viewing/spending key locally on your device (never sent to a server).
+   - Wallet connection and signing are powered by **Stellar Wallets Kit** (`@creit.tech/stellar-wallets-kit`) initialized with `defaultModules()` on Stellar Testnet, supporting **xBull**, **Varial**, and other Stellar wallets.
+   - When you connect, your browser asks for one signature to create your private viewing/spending key locally on your device (never sent to a server).
    - Your deposited USDC is wrapped into a **Confidential Token** using a cryptographic commitment (`C = value·G + blind·H`), so the balance is hidden from public view.
    - The [Vault contract](contracts/proof-vault/src/lib.rs) only stores `{ locked: true/false, nonce, debt }` — it **never** stores your total collateral amount.
 
@@ -61,9 +62,10 @@ Normally in DeFi lending, anyone can look up your wallet on a block explorer and
 
 1. Open **https://vautra-fi.vercel.app** (or **https://vautra-fi.vercel.app/app**).
 2. **No wallet? Use the Demo:** Click **Launch app** → **Connect wallet** → **Try interactive demo**. You start with `1,000.00` demo USDC and `500.00` demo XLM to test Deposit, Borrow, Yield, Repay, and Withdraw.
-3. **With xBull Wallet (Stellar Testnet):**
-   - Open **xBull** (browser extension on desktop, or `https://wallet.xbull.app` on mobile) and switch to **Stellar Testnet** (`https://soroban-testnet.stellar.org`).
-   - Connect xBull and approve the one-time message signature to unlock your private balance.
+3. **With a Stellar Wallet (via Stellar Wallets Kit on Stellar Testnet):**
+   - **Recommended for mobile & desktop:** **xBull** (browser extension on desktop, or `https://wallet.xbull.app` on mobile) — its connection and signing experience was seamless across both mobile and desktop.
+   - **Recommended for desktop:** **Varial** browser extension is also supported directly from the Connect Wallet screen (alongside additional wallets via Stellar Wallets Kit).
+   - Switch your wallet network to **Stellar Testnet** (`https://soroban-testnet.stellar.org`), connect, and approve the one-time message signature to unlock your private balance.
    - Need test tokens? Click your wallet address in the top-right and select **Get Testnet XLM & USDC**.
 
 ### Option 2: Run Locally

@@ -163,9 +163,15 @@ export function draw(opts = {}) {
       '<div class="box">' +
       '<div class="row"><h2>Connect wallet</h2><a href="#Home-guest" aria-label="Close">×</a></div>' +
       "<p>Choose a Stellar wallet. You’ll approve the connection in your wallet.</p>" +
-      '<a class="choice" href="#wallet">' +
+      '<a class="choice" data-wallet-id="xbull" href="#wallet">' +
       icon("Portfolio") +
       "xBull<span>›</span></a>" +
+      '<a class="choice" data-wallet-id="varial" href="#wallet">' +
+      icon("Portfolio") +
+      "Varial<span>›</span></a>" +
+      '<a class="choice" data-wallet-id="modal" href="#wallet">' +
+      icon("Portfolio") +
+      "More Stellar wallets<span>›</span></a>" +
       '<a class="demo-link" href="#Home">Try interactive demo</a>' +
       '<small role="status">Make sure your wallet is on Stellar Testnet</small>' +
       '<a class="skip" style="text-align:center" href="#Home-guest">Skip for now</a>' +

@@ -1,4 +1,9 @@
-import { xBullWalletConnect } from "@creit.tech/xbull-wallet-connect";
+import {
+  StellarWalletsKit,
+  Networks as KitNetworks,
+  SwkAppDarkTheme,
+} from "@creit.tech/stellar-wallets-kit";
+import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
 import {
   Account,
   Address,
@@ -30,6 +35,27 @@ import { invoke, readSourceAccount } from "./transactions.js";
 import { walletActivity, blendAsset, blendPosition, readBlendPool, submitBlend, walletPositions } from "./blend.js";
 
 const networkPassphrase = Networks.TESTNET;
+const WALLET_ID_KEY = "vautra_wallet_id";
+let kitReady = false;
+function ensureKit() {
+  if (kitReady || typeof window === "undefined") return;
+  kitReady = true;
+  StellarWalletsKit.init({
+    network: KitNetworks.TESTNET,
+    modules: defaultModules(),
+    theme: SwkAppDarkTheme,
+  });
+}
+function saveWalletId(id) {
+  if (!id) return;
+  try { localStorage.setItem(WALLET_ID_KEY, id); } catch {}
+}
+function readWalletId() {
+  try { return localStorage.getItem(WALLET_ID_KEY) || "xbull"; } catch { return "xbull"; }
+}
+function clearWalletId() {
+  try { localStorage.removeItem(WALLET_ID_KEY); } catch {}
+}
 const usdc = new Asset(
   "USDC",
   "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
@@ -187,64 +213,62 @@ function withPopupCheck(fn) {
     window.open = origOpen;
   }
 }
-function createXBullWallet(address) {
+function createKitWallet(address, walletId = "xbull") {
+  ensureKit();
+  if (walletId) {
+    try { StellarWalletsKit.setWallet(walletId); } catch {}
+  }
+  const labelFor = walletId === "varial" ? "Varial" : walletId === "xbull" ? "xBull" : "your wallet";
+  const needsXBullTap = () => walletId === "xbull" && !hasNativeXBull();
   return {
     address,
+    walletId,
     async checkWallet(expected) {
       if (address !== expected)
-        throw Error("xBull account changed. Reconnect your wallet.");
+        throw Error("Connected wallet account changed. Reconnect your wallet.");
     },
     signMessage(message, opts = {}) {
+      const exec = () => {
+        if (walletId) {
+          try { StellarWalletsKit.setWallet(walletId); } catch {}
+        }
+        return StellarWalletsKit.signMessage(message, {
+          address: opts.address ?? address,
+          networkPassphrase: opts.networkPassphrase ?? networkPassphrase,
+        });
+      };
+      if (!needsXBullTap()) return exec();
       return runInXBullPopup({
         title: "Verify your wallet",
         body: "Tap below to sign the recovery message in xBull and unlock your confidential balance.",
         button: "Sign in xBull",
         cancelMessage: "xBull message signature canceled.",
-        start: (onCleanup) => {
-          const bridge = new xBullWalletConnect();
-          onCleanup?.(() => bridge.closeConnections());
-          try {
-            return withPopupCheck(() =>
-              bridge.signMessage(message, {
-                address: opts.address ?? address,
-                networkPassphrase: opts.networkPassphrase ?? networkPassphrase,
-              }),
-            ).finally(() => bridge.closeConnections());
-          } catch (err) {
-            bridge.closeConnections();
-            throw err;
-          }
-        },
+        start: () => withPopupCheck(exec),
       });
     },
     signTransaction(xdr, opts = {}) {
       const label = opts.label || "transaction";
+      const exec = () => {
+        if (walletId) {
+          try { StellarWalletsKit.setWallet(walletId); } catch {}
+        }
+        return StellarWalletsKit.signTransaction(xdr, {
+          address: opts.address ?? address,
+          networkPassphrase: opts.networkPassphrase ?? networkPassphrase,
+        });
+      };
+      if (!needsXBullTap()) return exec();
       return runInXBullPopup({
         title: "Approve " + label,
-        body: "Tap below to open xBull and approve this Stellar Testnet transaction.",
-        button: "Approve in xBull",
-        cancelMessage: "Transaction canceled in xBull.",
-        start: (onCleanup) => {
-          const bridge = new xBullWalletConnect();
-          onCleanup?.(() => bridge.closeConnections());
-          try {
-            return withPopupCheck(() =>
-              bridge.sign({
-                xdr,
-                publicKey: opts.address ?? address,
-                network: opts.networkPassphrase ?? networkPassphrase,
-              }),
-            )
-              .then((signedTxXdr) => ({ signedTxXdr }))
-              .finally(() => bridge.closeConnections());
-          } catch (err) {
-            bridge.closeConnections();
-            throw err;
-          }
-        },
+        body: "Tap below to open " + labelFor + " and approve this Stellar Testnet transaction.",
+        button: "Approve in " + labelFor,
+        cancelMessage: "Transaction canceled in " + labelFor + ".",
+        start: () => withPopupCheck(exec),
       });
     },
-    disconnect() {},
+    async disconnect() {
+      try { await StellarWalletsKit.disconnect(); } catch {}
+    },
   };
 }
 function exactUnits(n) {
@@ -420,29 +444,45 @@ async function sync(s) {
     needsUnlock: false,
   };
 }
-async function openWallet() {
-  const bridge = new xBullWalletConnect();
+async function openWallet(walletId) {
+  ensureKit();
   try {
-    const address = await withPopupCheck(() => bridge.connect());
+    let address;
+    let selectedId = walletId;
+    if (walletId && walletId !== "modal") {
+      StellarWalletsKit.setWallet(walletId);
+      const res =
+        walletId === "xbull"
+          ? await withPopupCheck(() => StellarWalletsKit.fetchAddress())
+          : await StellarWalletsKit.fetchAddress();
+      address = res?.address;
+    } else {
+      const res = await StellarWalletsKit.authModal();
+      address = res?.address;
+      try {
+        selectedId = StellarWalletsKit.selectedModule?.productId || "xbull";
+      } catch {
+        selectedId = "xbull";
+      }
+    }
     if (!address) throw Error("Wallet connection cancelled.");
-    return createXBullWallet(address);
+    saveWalletId(selectedId);
+    return createKitWallet(address, selectedId);
   } catch (error) {
-    // Closing the xBull popup completes its connection stream without a value.
     if (error?.name === "EmptyError" || error?.message === "no elements in sequence")
       throw Error("Wallet connection cancelled.");
-    throw Error(error?.message || "Connection declined in xBull.");
-  } finally {
-    bridge.closeConnections();
+    throw Error(error?.message || "Wallet connection declined.");
   }
 }
-async function connect(status = () => {}) {
+async function connect(status = () => {}, walletId) {
   if (busy) throw Error("A request is in progress.");
   busy = true;
   let wallet;
   try {
-    status("Opening xBull…");
-    wallet = await openWallet();
-    return await loadWallet(wallet, status);
+    status(walletId === "varial" ? "Opening Varial…" : walletId === "xbull" ? "Opening xBull…" : "Opening Stellar Wallets Kit…");
+    wallet = await openWallet(walletId);
+    const result = await loadWallet(wallet, status);
+    return { ...result, walletId: wallet.walletId };
   } catch (error) {
     await wallet?.disconnect?.();
     throw error;
@@ -892,7 +932,7 @@ async function restoreSession(address, { interactive = false, status = () => {},
         address,
         keys,
         engine,
-        wallet: createXBullWallet(address),
+        wallet: createKitWallet(address, readWalletId()),
         partial: !keys,
       };
     }
@@ -900,7 +940,7 @@ async function restoreSession(address, { interactive = false, status = () => {},
   }
   busy = true;
   try {
-    const wallet = createXBullWallet(address);
+    const wallet = createKitWallet(address, readWalletId());
     return await loadWallet(wallet, status);
   } finally {
     busy = false;
@@ -980,6 +1020,7 @@ window.gate = Object.freeze({
     session = null;
     clearOpening(prev?.address);
     clearSessionKey(prev?.address);
+    clearWalletId();
     try {
       localStorage.removeItem("vautra_last_wallet");
     } catch {}
